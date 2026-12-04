@@ -660,3 +660,30 @@ export interface MemberTransaction {
 export async function fetchMemberTransactions(memberId: string): Promise<MemberTransaction[]> {
   return request<MemberTransaction[]>(`/api/members/${memberId}/transactions`)
 }
+
+// === Desktop App Self-Update ===
+export interface AppUpdateInfo {
+  current_version: string
+  latest_version: string
+  latest_tag?: string
+  update_available: boolean
+  can_self_update: boolean
+  reason?: string
+  download_url?: string
+  size?: number
+  sha256?: string
+  published_at?: string
+  notes?: string
+  platform: string
+  pending_sync: number
+}
+
+export async function checkAppUpdate(): Promise<AppUpdateInfo> {
+  return request<AppUpdateInfo>('/api/system/update-check')
+}
+
+export async function applyAppUpdate(): Promise<{ status: string; message: string }> {
+  return request<{ status: string; message: string }>('/api/system/update-apply', {
+    method: 'POST',
+  })
+}

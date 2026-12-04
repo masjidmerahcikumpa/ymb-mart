@@ -1,0 +1,142 @@
+name: Build & Release Windows Desktop POS (.exe)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'config.json'
+      - 'rsrc_windows_amd64.syso'
+      - 'frontend/**'
+      - 'frontend-app/src/**'
+      - 'frontend-app/public/**'
+      - 'frontend-app/index.html'
+      - 'frontend-app/package.json'
+      - 'frontend-app/package-lock.json'
+      - 'frontend_dist/**'
+      - '.github/workflows/release.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versi rilis opsional (contoh: v2.3.0). Kosongkan untuk auto-numbering.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            RAW_VER="${{ inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            RAW_VER="${GITHUB_REF_NAME}"
+          else
+            RAW_VER="v2.2.${{ github.run_number }}"
+          fi
+          CLEAN_VER="${RAW_VER#v}"
+          TAG_VER="v${CLEAN_VER}"
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_VER}" >> "$GITHUB_OUTPUT"
+          echo "Building version=${CLEAN_VER} tag=${TAG_VER}"
+
+      - name: Setup Node.js & build React SPA
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'frontend-app/package-lock.json'
+
+      - name: Compile frontend-app into frontend_dist
+        run: |
+          cd frontend-app
+          npm ci
+          npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go unit tests
+        run: go test ./...
+
+      - name: Cross-compile ymb-mart.exe (windows/amd64)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: |
+          go build -trimpath -ldflags="-s -w -X main.AppVersion=${{ steps.meta.outputs.version }}" -o ymb-mart.exe .
+          ls -lh ymb-mart.exe
+
+      - name: Generate SHA256 and version.json manifest
+        shell: python3 {0}
+        env:
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          import hashlib, json, os
+          from datetime import datetime, timezone
+
+          exe_path = "ymb-mart.exe"
+          with open(exe_path, "rb") as f:
+              data = f.read()
+
+          sha256 = hashlib.sha256(data).hexdigest()
+          size = len(data)
+          ver = os.environ["REL_VERSION"]
+          tag = os.environ["REL_TAG"]
+          repo = os.environ["REPO_SLUG"]
+          notes = (os.environ.get("COMMIT_MSG") or f"Release {tag}").strip()
+
+          with open("ymb-mart.exe.sha256", "w", encoding="utf-8") as f:
+              f.write(f"{sha256}  ymb-mart.exe\n")
+
+          manifest = {
+              "version": ver,
+              "tag": tag,
+              "asset_name": "ymb-mart.exe",
+              "download_url": f"https://github.com/{repo}/releases/download/{tag}/ymb-mart.exe",
+              "sha256": sha256,
+              "size": size,
+              "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notes": notes,
+          }
+          with open("version.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+
+          with open("release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(f"## Baiturrahman Mart POS {tag}\n\n{notes}\n\n- Target: Windows x64 (amd64)\n- SHA256: `{sha256}`\n- Size: {size} bytes\n")
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" ymb-mart.exe version.json ymb-mart.exe.sha256 --clobber
+          else
+            gh release create "$REL_TAG" ymb-mart.exe version.json ymb-mart.exe.sha256 \
+              --title "Baiturrahman Mart $REL_TAG" \
+              --notes-file release_notes.txt \
+              --target "$GITHUB_SHA" \
+              --latest
+          fi

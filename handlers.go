@@ -1975,7 +1975,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, map[string]string{
 		"status":  "ok",
 		"service": "pos-server-go",
-		"version": "2.2",
+		"version": AppVersion,
 		"db":      dbStatus,
 	}, 200)
 }

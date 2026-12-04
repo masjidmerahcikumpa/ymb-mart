@@ -232,6 +232,8 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/api/presensi", handlePresensi)
 	mux.HandleFunc("/api/sync/status", handleGetSyncStatus)
 	mux.HandleFunc("/api/sync/trigger", handleTriggerSync)
+	mux.HandleFunc("/api/system/update-check", adminOnly(handleCheckUpdate))
+	mux.HandleFunc("/api/system/update-apply", requireCSRF(adminOnly(handleApplyUpdate)))
 	mux.HandleFunc("/api/ws-broadcast", handleWSBroadcast)
 	mux.HandleFunc("/api/customer-display/state", handleGetCustomerDisplayState)
 	mux.HandleFunc("/ws", handleWebSocket)
@@ -607,7 +609,10 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+var httpServer *http.Server
+
 func main() {
+	cleanupOldUpdateArtifacts()
 	initDB()
 	defer db.Close()
 	go cleanupSessions()
@@ -621,7 +626,7 @@ func main() {
 
 	fmt.Printf("[POS] Server starting on http://localhost:%s/\n", port)
 	fmt.Printf("[POS] Data dir: %s\n", getDataDir())
-	fmt.Printf("[POS] Version: 2.2 (Go)\n")
+	fmt.Printf("[POS] Version: %s (Go)\n", AppVersion)
 
 	// Auto-open browser (can be disabled with NO_BROWSER=1)
 	if os.Getenv("NO_BROWSER") != "1" {
@@ -679,5 +684,15 @@ func main() {
 	}()
 	}
 
-	log.Fatal(http.ListenAndServe(":"+port, corsMiddleware(mux)))
+	httpServer = &http.Server{
+		Addr:    ":" + port,
+		Handler: corsMiddleware(mux),
+	}
+	ln, err := listenWithRetry(":" + port)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
 }

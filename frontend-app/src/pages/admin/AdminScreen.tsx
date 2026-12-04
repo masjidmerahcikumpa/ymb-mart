@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { logoutUser } from '@/services/api'
+import { logoutUser, checkAppUpdate } from '@/services/api'
 import { showConfirmAlert } from '@/utils/alert'
 import {
   LayoutDashboard,
@@ -25,6 +26,7 @@ import {
   Tv,
   PanelLeftClose,
   PanelLeftOpen,
+  ArrowUpCircle,
 } from 'lucide-react'
 
 import { AdminDashboard } from '@/components/admin/AdminDashboard'
@@ -65,6 +67,13 @@ export const AdminScreen: React.FC = () => {
   const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString('id-ID'))
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
     return localStorage.getItem('ymb_admin_sidebar_open') !== 'false'
+  })
+
+  const { data: updateInfo } = useQuery({
+    queryKey: ['app-update-check'],
+    queryFn: checkAppUpdate,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
   })
 
   const toggleSidebar = () => {
@@ -417,6 +426,18 @@ export const AdminScreen: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-4">
+            {updateInfo?.update_available && updateInfo.can_self_update && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer"
+                title="Klik untuk membuka halaman Pembaruan Aplikasi"
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                <span>Update v{updateInfo.latest_version}</span>
+              </button>
+            )}
+
             <div className="flex items-center gap-1.5 text-xs font-mono font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
               <Clock className="w-3.5 h-3.5 text-slate-400" />
               <span>{currentTime} WIB</span>

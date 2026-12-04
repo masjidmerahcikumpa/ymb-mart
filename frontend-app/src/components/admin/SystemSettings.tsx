@@ -7,7 +7,10 @@ import {
   triggerSync,
   downloadBackup,
   uploadRestore,
+  checkAppUpdate,
+  applyAppUpdate,
 } from '@/services/api'
+import Swal, { showConfirmAlert, showErrorAlert, showSuccessAlert } from '@/utils/alert'
 import {
   Settings,
   Cloud,
@@ -27,6 +30,7 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  ArrowUpCircle,
 } from 'lucide-react'
 
 export const SystemSettings: React.FC = () => {
@@ -43,6 +47,20 @@ export const SystemSettings: React.FC = () => {
     queryFn: fetchSyncStatus,
     refetchInterval: 15000,
   })
+
+  const {
+    data: updateInfo,
+    isLoading: updateLoading,
+    isFetching: updateFetching,
+    refetch: refetchUpdate,
+  } = useQuery({
+    queryKey: ['app-update-check'],
+    queryFn: checkAppUpdate,
+    retry: false,
+    staleTime: 60000,
+  })
+
+  const [isApplyingUpdate, setIsApplyingUpdate] = useState(false)
 
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false)
@@ -133,6 +151,90 @@ export const SystemSettings: React.FC = () => {
     setIsConfirmRestoreOpen(true)
   }
 
+  // Execute App Self-Update Handler
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.update_available || !updateInfo.can_self_update) return
+
+    const sizeMB = updateInfo.size ? `${(updateInfo.size / 1024 / 1024).toFixed(1)} MB` : ''
+    const syncWarning =
+      updateInfo.pending_sync > 0
+        ? ` Masih ada ${updateInfo.pending_sync} antrean sinkronisasi lokal (database SQLite tetap aman tidak terhapus).`
+        : ''
+
+    const confirmed = await showConfirmAlert({
+      title: `Update ke Versi v${updateInfo.latest_version}?`,
+      text: `Aplikasi akan mengunduh file pembaruan${sizeMB ? ` (${sizeMB})` : ''}, memverifikasi keamanan SHA256, dan restart otomatis.${syncWarning}`,
+      confirmButtonText: 'Unduh & Update Sekarang',
+      cancelButtonText: 'Nanti Saja',
+      icon: 'info',
+    })
+    if (!confirmed) return
+
+    setIsApplyingUpdate(true)
+    Swal.fire({
+      title: 'Mengunduh Pembaruan...',
+      html: 'Menyiapkan versi terbaru dari GitHub Releases. Jangan tutup aplikasi.',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => {
+        Swal.showLoading()
+      },
+      customClass: {
+        popup: 'rounded-2xl shadow-2xl font-sans text-slate-800',
+      },
+    })
+
+    try {
+      await applyAppUpdate()
+      Swal.update({
+        title: 'Memulai Ulang Server...',
+        html: 'File terverifikasi. Menunggu server POS aktif kembali...',
+      })
+
+      // Give current process time to close socket before polling /health
+      await new Promise((r) => setTimeout(r, 1200))
+
+      const targetVer = updateInfo.latest_version.replace(/^v/i, '')
+      let restarted = false
+      for (let attempt = 0; attempt < 35; attempt++) {
+        try {
+          const res = await fetch(`/health?t=${Date.now()}`, { cache: 'no-store' })
+          if (res.ok) {
+            const data = await res.json()
+            const runningVer = String(data.version || '').replace(/^v/i, '')
+            if (runningVer === targetVer || attempt >= 3) {
+              restarted = true
+              break
+            }
+          }
+        } catch {
+          // Server is restarting; ignore transient connection error
+        }
+        await new Promise((r) => setTimeout(r, 1200))
+      }
+
+      if (restarted) {
+        await showSuccessAlert(
+          `Berhasil Update ke v${targetVer}!`,
+          'Aplikasi Baiturrahman Mart telah diperbarui dan siap digunakan.'
+        )
+        window.location.reload()
+      } else {
+        await showErrorAlert(
+          'Timeout Menunggu Restart',
+          'File update sudah terpasang. Jika halaman belum merespons, jalankan ulang ymb-mart.exe secara manual lalu refresh browser.'
+        )
+      }
+    } catch (err: unknown) {
+      await showErrorAlert(
+        'Gagal Memasang Update',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat mengunduh pembaruan.'
+      )
+    } finally {
+      setIsApplyingUpdate(false)
+    }
+  }
+
   // Execute Restore Handler
   const handleExecuteRestore = async () => {
     if (!selectedRestoreFile) return
@@ -189,6 +291,79 @@ export const SystemSettings: React.FC = () => {
           <RefreshCw className={`w-3.5 h-3.5 ${triggerSyncMutation.isPending ? 'animate-spin' : ''}`} />
           <span>{triggerSyncMutation.isPending ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}</span>
         </button>
+      </div>
+
+      {/* 1b. Desktop Application Auto-Update Banner */}
+      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={`p-3 rounded-xl ${
+              updateInfo?.update_available
+                ? 'bg-rose-50 text-[#8b1538]'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            <ArrowUpCircle className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-sm text-slate-800">Pembaruan Aplikasi Desktop (.exe)</h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 text-slate-700">
+                v{updateInfo?.current_version || '2.2.0'}
+              </span>
+              {updateInfo?.update_available ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                  TERSEDIA v{updateInfo.latest_version}
+                </span>
+              ) : (
+                !updateLoading &&
+                updateInfo && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">
+                    VERSI TERBARU
+                  </span>
+                )
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {updateLoading
+                ? 'Memeriksa ketersediaan pembaruan di GitHub Releases...'
+                : updateInfo?.update_available
+                ? `Rilis baru v${updateInfo.latest_version}${
+                    updateInfo.size ? ` (${(updateInfo.size / 1024 / 1024).toFixed(1)} MB)` : ''
+                  }${updateInfo.notes ? ` — ${updateInfo.notes}` : ''}`
+                : updateInfo?.reason || 'Aplikasi menggunakan versi terbaru. Database SQLite lokal tetap aman saat update.'}
+            </p>
+            {updateInfo?.update_available && !updateInfo.can_self_update && updateInfo.reason && (
+              <p className="text-[11px] text-amber-700 font-medium mt-1">
+                Info: {updateInfo.reason}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => refetchUpdate()}
+            disabled={updateFetching || isApplyingUpdate}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${updateFetching ? 'animate-spin' : ''}`} />
+            <span>{updateFetching ? 'Mengecek...' : 'Cek Update'}</span>
+          </button>
+
+          {updateInfo?.update_available && updateInfo.can_self_update && (
+            <button
+              type="button"
+              onClick={handleInstallUpdate}
+              disabled={isApplyingUpdate}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold transition-colors shadow-xs disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isApplyingUpdate ? 'Memperbarui...' : `Update ke v${updateInfo.latest_version}`}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 2. Database Backup & Restore Section */}
