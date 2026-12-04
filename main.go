@@ -229,6 +229,7 @@ type Shift struct {
 	ClosingCash  int     `json:"closing_cash"`
 	ExpectedCash int     `json:"expected_cash"`
 	CashSales    int     `json:"cash_sales"`
+	CashIn       int     `json:"cash_in"`
 	CashOut      int     `json:"cash_out"`
 	Discrepancy  int     `json:"cash_discrepancy"`
 	TotalSales   int     `json:"total_sales"`
@@ -305,6 +306,7 @@ type CheckoutReq struct {
 	Payment       string        `json:"payment"`
 	Discount      int           `json:"discount"`
 	DiscountType  string        `json:"discount_type,omitempty"` // "nominal" or "percent"
+	Infaq         int           `json:"infaq,omitempty"`
 	AmountPaid    int           `json:"amount_paid"`
 	CustomerName  string        `json:"customer_name"`
 	MemberID      string        `json:"member_id"`

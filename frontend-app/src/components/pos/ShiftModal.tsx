@@ -112,10 +112,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
         onShiftUpdated()
         onClose()
       } else if (mode === 'close') {
-        const expected = currentShift
-          ? currentShift.opening_cash + currentShift.cash_sales - currentShift.cash_out
-          : 0
-        const res = await closeShift(expected, parsedAmount, notes)
+        const res = await closeShift(expectedClosing, parsedAmount, notes)
 
         // Alert SweetAlert2 laporan tutup shift
         await showShiftCloseAlert({
@@ -156,7 +153,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
   }
 
   const expectedClosing = currentShift
-    ? currentShift.opening_cash + currentShift.cash_sales - currentShift.cash_out
+    ? currentShift.opening_cash + currentShift.cash_sales + (currentShift.cash_in || 0) - currentShift.cash_out
     : 0
   const discrepancy = parsedAmount - expectedClosing
 
@@ -394,6 +391,12 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                   <span className="text-slate-500">Total Penjualan Tunai:</span>
                   <span className="font-semibold text-emerald-700">+{formatRupiah(currentShift.cash_sales)}</span>
                 </div>
+                {(currentShift.cash_in || 0) > 0 && (
+                  <div className="flex justify-between text-blue-700">
+                    <span>Kas Masuk (Tambahan Modal):</span>
+                    <span>+{formatRupiah(currentShift.cash_in || 0)}</span>
+                  </div>
+                )}
                 {currentShift.cash_out > 0 && (
                   <div className="flex justify-between text-rose-600">
                     <span>Kas Ditarik (Drop ke Brankas):</span>

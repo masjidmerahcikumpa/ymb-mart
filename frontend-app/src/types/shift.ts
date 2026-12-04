@@ -9,6 +9,7 @@ export interface Shift {
   closing_cash: number;
   expected_cash: number;
   cash_sales: number;
+  cash_in?: number;
   cash_out: number;
   cash_discrepancy: number;
   total_sales: number;

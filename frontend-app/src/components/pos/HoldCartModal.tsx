@@ -12,6 +12,19 @@ interface HoldCartModalProps {
   onHoldSuccess: () => void;
 }
 
+const parseHoldItems = (hold: HoldTransaction): POSCartItem[] => {
+  if (Array.isArray(hold.items)) return hold.items
+  if (typeof hold.items_json === 'string' && hold.items_json.trim() !== '') {
+    try {
+      const parsed = JSON.parse(hold.items_json)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
 export const HoldCartModal: React.FC<HoldCartModalProps> = ({
   isOpen,
   currentCartItems,
@@ -66,7 +79,11 @@ export const HoldCartModal: React.FC<HoldCartModalProps> = ({
 
   const handleRecall = async (hold: HoldTransaction) => {
     try {
-      const items: POSCartItem[] = JSON.parse(hold.items_json)
+      const items = parseHoldItems(hold)
+      if (items.length === 0) {
+        setErrorMsg('Keranjang tertunda kosong atau format data tidak valid')
+        return
+      }
       await deleteHold(hold.id)
       onRecallCart(items)
       onClose()
@@ -163,15 +180,9 @@ export const HoldCartModal: React.FC<HoldCartModalProps> = ({
             ) : (
               <div className="space-y-2">
                 {holds.map((h) => {
-                  let itemsCount = 0
-                  let totalEstimate = 0
-                  try {
-                    const parsed: POSCartItem[] = JSON.parse(h.items_json)
-                    itemsCount = parsed.reduce((s, it) => s + it.qty, 0)
-                    totalEstimate = parsed.reduce((s, it) => s + it.subtotal, 0)
-                  } catch {
-                    // ignore
-                  }
+                  const parsed = parseHoldItems(h)
+                  const itemsCount = parsed.reduce((s, it) => s + (it.qty || 0), 0)
+                  const totalEstimate = parsed.reduce((s, it) => s + (it.subtotal || 0), 0)
 
                   return (
                     <div

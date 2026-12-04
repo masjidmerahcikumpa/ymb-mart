@@ -44,11 +44,15 @@ export const usePOSStore = create<POSState>((set, get) => {
         const existingIndex = state.items.findIndex((it) => it.product.id === product.id)
         const effectivePrice =
           product.promo_active && product.promo_price ? product.promo_price : product.price
+        const isPhysical = product.id > 0
 
         if (existingIndex > -1) {
           const next = [...state.items]
           const current = next[existingIndex]
-          const newQty = current.qty + qty
+          let newQty = current.qty + qty
+          if (isPhysical && product.stock >= 0 && newQty > product.stock) {
+            newQty = Math.max(current.qty, product.stock)
+          }
           next[existingIndex] = {
             ...current,
             qty: newQty,
@@ -57,12 +61,15 @@ export const usePOSStore = create<POSState>((set, get) => {
           return { items: next }
         }
 
+        const initialQty = isPhysical && product.stock >= 0 ? Math.min(qty, product.stock) : qty
+        if (initialQty <= 0) return state
+
         const newItem: POSCartItem = {
           product,
-          qty,
+          qty: initialQty,
           price: effectivePrice,
           discount: 0,
-          subtotal: qty * effectivePrice,
+          subtotal: initialQty * effectivePrice,
         }
         return { items: [newItem, ...state.items] }
       })
@@ -84,10 +91,12 @@ export const usePOSStore = create<POSState>((set, get) => {
       set((state) => ({
         items: state.items.map((it) => {
           if (it.product.id === productId) {
+            const clampedQty =
+              it.product.id > 0 && it.product.stock >= 0 ? Math.min(qty, it.product.stock) : qty
             return {
               ...it,
-              qty,
-              subtotal: qty * it.price - it.discount,
+              qty: clampedQty,
+              subtotal: clampedQty * it.price - it.discount,
             }
           }
           return it

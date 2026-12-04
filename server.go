@@ -138,8 +138,8 @@ func setupRouter() *http.ServeMux {
 			}
 		}
 	})
-	mux.HandleFunc("/api/cash/drop", requireCSRF(adminOnly(handleCashDrop)))
-	mux.HandleFunc("/api/cash/in", requireCSRF(adminOnly(handleCashIn)))
+	mux.HandleFunc("/api/cash/drop", requireCSRF(handleCashDrop))
+	mux.HandleFunc("/api/cash/in", requireCSRF(handleCashIn))
 	mux.HandleFunc("/api/cash/log", handleGetCashLog)
 	mux.HandleFunc("/api/cash/log/", handleGetCashLog)
 	mux.HandleFunc("/api/members", requireCSRF(func(w http.ResponseWriter, r *http.Request) {

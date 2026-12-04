@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { X, Zap, Phone, Lightbulb, Wallet, Plus } from 'lucide-react'
 import { formatRupiah } from '@/utils/currency'
+import { fetchSettings } from '@/services/api'
 
 interface ETransModalProps {
   isOpen: boolean
@@ -66,9 +68,17 @@ export const ETransModal: React.FC<ETransModalProps> = ({ isOpen, onClose, onAdd
   const [selectedDenom, setSelectedDenom] = useState<DenomItem | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
+  const { data: settings } = useQuery({
+    queryKey: ['pos-settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+    retry: false,
+  })
+
   if (!isOpen) return null
 
-  const adminFee = 2500
+  const parsedFee = settings?.etrans_admin_fee !== undefined ? parseInt(settings.etrans_admin_fee, 10) : NaN
+  const adminFee = !Number.isNaN(parsedFee) && parsedFee >= 0 ? parsedFee : 1500
 
   const handleTabChange = (tab: ETransTab) => {
     setActiveTab(tab)

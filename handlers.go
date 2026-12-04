@@ -902,11 +902,7 @@ func handleGetShifts(w http.ResponseWriter, r *http.Request) {
 		shifts = []Shift{}
 	}
 	for i := range shifts {
-		if shifts[i].Status == "open" {
-			var cs int
-			db.QueryRow("SELECT COALESCE(SUM(grand_total),0) FROM transactions WHERE shift_id=? AND payment='CASH' AND status='completed'", shifts[i].ID).Scan(&cs)
-			shifts[i].CashSales = cs
-		}
+		populateOpenShiftStats(&shifts[i])
 	}
 	jsonResponse(w, shifts, 200)
 }
@@ -923,15 +919,27 @@ func handleGetActiveShifts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var s Shift
 		rows.Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
-		var cs int
-		db.QueryRow("SELECT COALESCE(SUM(grand_total),0) FROM transactions WHERE shift_id=? AND payment='CASH' AND status='completed'", s.ID).Scan(&cs)
-		s.CashSales = cs
+		populateOpenShiftStats(&s)
 		shifts = append(shifts, s)
 	}
 	if shifts == nil {
 		shifts = []Shift{}
 	}
 	jsonResponse(w, shifts, 200)
+}
+
+func populateOpenShiftStats(s *Shift) {
+	if db == nil || s == nil || s.Status != "open" {
+		return
+	}
+	var cs, co, ci int
+	db.QueryRow("SELECT COALESCE(SUM(grand_total),0) FROM transactions WHERE shift_id=? AND payment='CASH' AND status='completed'", s.ID).Scan(&cs)
+	db.QueryRow("SELECT COALESCE(SUM(amount),0) FROM cash_log WHERE shift_id=? AND (type='cash_drop' OR type='cash_out')", s.ID).Scan(&co)
+	db.QueryRow("SELECT COALESCE(SUM(amount),0) FROM cash_log WHERE shift_id=? AND type='cash_in'", s.ID).Scan(&ci)
+	s.CashSales = cs
+	s.CashOut = co
+	s.CashIn = ci
+	s.ExpectedCash = s.OpeningCash + cs + ci - co
 }
 
 func handleGetCurrentShift(w http.ResponseWriter, r *http.Request) {
@@ -949,9 +957,7 @@ func handleGetCurrentShift(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, nil, 200)
 		return
 	}
-	var cs int
-	db.QueryRow("SELECT COALESCE(SUM(grand_total),0) FROM transactions WHERE shift_id=? AND payment='CASH' AND status='completed'", s.ID).Scan(&cs)
-	s.CashSales = cs
+	populateOpenShiftStats(&s)
 	jsonResponse(w, s, 200)
 }
 
@@ -1193,68 +1199,69 @@ func handleCloseShiftSelf(w http.ResponseWriter, r *http.Request) {
 }
 
 // === Cash ===
-func handleCashDrop(w http.ResponseWriter, r *http.Request) {
+func recordShiftCashLog(w http.ResponseWriter, r *http.Request, logType, label, defaultDesc string) {
+	_, sess := getSessionInfo(r)
+	if sess == nil {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
+
 	var req struct {
 		ShiftID     int    `json:"shift_id"`
 		Amount      int    `json:"amount"`
 		Description string `json:"description"`
 	}
-	decodeJSON(w, r, &req)
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]string{"error": "Format request tidak valid"}, 400)
+		return
+	}
 	if req.ShiftID <= 0 {
 		jsonResponse(w, map[string]string{"error": "Shift ID tidak valid"}, 400)
 		return
 	}
 	if req.Amount <= 0 {
-		jsonResponse(w, map[string]string{"error": "Nominal cash drop harus lebih besar dari 0"}, 400)
+		jsonResponse(w, map[string]string{"error": fmt.Sprintf("Nominal %s harus lebih besar dari 0", label)}, 400)
 		return
 	}
-	if req.Description == "" {
-		req.Description = "Cash drop ke bank / brankas"
+
+	var shiftCashier, shiftStatus string
+	if err := db.QueryRow("SELECT cashier, status FROM shifts WHERE id=?", req.ShiftID).Scan(&shiftCashier, &shiftStatus); err != nil {
+		jsonResponse(w, map[string]string{"error": "Shift tidak ditemukan"}, 404)
+		return
 	}
-	_, err := db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')", req.ShiftID, "cash_drop", req.Amount, req.Description)
+	if shiftStatus != "open" {
+		jsonResponse(w, map[string]string{"error": "Shift kasir sudah ditutup"}, 400)
+		return
+	}
+	if sess.role != "admin" && shiftCashier != "" && shiftCashier != sess.username && shiftCashier != sess.role {
+		jsonResponse(w, map[string]string{"error": "Shift bukan milik kasir ini"}, 403)
+		return
+	}
+
+	if strings.TrimSpace(req.Description) == "" {
+		req.Description = defaultDesc
+	}
+	_, err := db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')",
+		req.ShiftID, logType, req.Amount, req.Description)
 	if err != nil {
-		logError("handleCashDrop", err)
-		jsonResponse(w, map[string]string{"error": "Gagal mencatat cash drop"}, 500)
+		logError("recordShiftCashLog", err)
+		jsonResponse(w, map[string]string{"error": fmt.Sprintf("Gagal mencatat %s", label)}, 500)
 		return
 	}
 	go TriggerSync()
 	wsBroadcast(WSMessage{
 		Type: "cash_update",
-		Data: map[string]interface{}{"shift_id": req.ShiftID, "type": "cash_drop", "amount": req.Amount, "desc": req.Description},
+		Data: map[string]interface{}{"shift_id": req.ShiftID, "type": logType, "amount": req.Amount, "desc": req.Description},
 	})
 	jsonResponse(w, map[string]string{"status": "ok"}, 200)
 }
 
+func handleCashDrop(w http.ResponseWriter, r *http.Request) {
+	recordShiftCashLog(w, r, "cash_drop", "cash drop", "Cash drop ke bank / brankas")
+}
+
 func handleCashIn(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ShiftID     int    `json:"shift_id"`
-		Amount      int    `json:"amount"`
-		Description string `json:"description"`
-	}
-	decodeJSON(w, r, &req)
-	if req.ShiftID <= 0 {
-		jsonResponse(w, map[string]string{"error": "Shift ID tidak valid"}, 400)
-		return
-	}
-	if req.Amount <= 0 {
-		jsonResponse(w, map[string]string{"error": "Nominal cash in harus lebih besar dari 0"}, 400)
-		return
-	}
-	if req.Description == "" {
-		req.Description = "Suntikan modal / uang kembalian"
-	}
-	_, err := db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')", req.ShiftID, "cash_in", req.Amount, req.Description)
-	if err != nil {
-		logError("handleCashIn", err)
-		jsonResponse(w, map[string]string{"error": "Gagal mencatat cash in"}, 500)
-		return
-	}
-	go TriggerSync()
-	wsBroadcast(WSMessage{
-		Type: "cash_update",
-		Data: map[string]interface{}{"shift_id": req.ShiftID, "type": "cash_in", "amount": req.Amount, "desc": req.Description},
-	})
-	jsonResponse(w, map[string]string{"status": "ok"}, 200)
+	recordShiftCashLog(w, r, "cash_in", "cash in", "Suntikan modal / uang kembalian")
 }
 
 func handleGetCashLog(w http.ResponseWriter, r *http.Request) {
@@ -1614,9 +1621,23 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 		}
 		discount = int(math.Round(float64(total) * float64(req.Discount) / 100.0))
 	}
+	infaq := req.Infaq
+	if infaq < 0 {
+		jsonResponse(w, map[string]string{"error": "Nominal infaq tidak boleh negatif"}, 400)
+		return
+	}
+	if infaq > 0 {
+		sqlTx.Exec(`INSERT INTO tx_items (tx_id,product_id,name,qty,price,discount,subtotal,notes,override_price,override_manager,override_reason) 
+			VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			txID, 0, "Infaq Kas Masjid", 1, infaq, 0, infaq, "Infaq Kas Masjid", 0, "", "")
+	}
+
 	// PPN / Tax disabled (No PPN)
 	tax := 0
-	grandTotal := total - discount
+	grandTotal := total - discount + infaq
+	if grandTotal < 0 {
+		grandTotal = 0
+	}
 	amountPaid := req.AmountPaid
 	if amountPaid == 0 {
 		amountPaid = grandTotal
@@ -1649,7 +1670,7 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 	auditLog("checkout", "transaction", txID, req.Cashier, fmt.Sprintf("Total: %d, Payment: %s", grandTotal, req.Payment))
 
 	txData := map[string]interface{}{
-		"status": "ok", "id": txID, "tx_id": txID, "total": total, "discount": discount, "tax": tax,
+		"status": "ok", "id": txID, "tx_id": txID, "total": total, "discount": discount, "tax": tax, "infaq": infaq,
 		"grand_total": grandTotal, "payment": req.Payment,
 		"amount_paid": amountPaid, "change": change, "change_amount": change, "items": items,
 		"customer": req.CustomerName, "cashier": req.Cashier, "shift_id": req.ShiftID,
@@ -1814,44 +1835,70 @@ func handleVoidTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get transaction details for reversal
-	var txGrandTotal, txMemberID int
+	var txGrandTotal int
+	var txMemberID sql.NullString
 	var txPayment string
-	db.QueryRow("SELECT grand_total, member_id, payment FROM transactions WHERE tx_id=?", txID).Scan(&txGrandTotal, &txMemberID, &txPayment)
+	var txShiftID sql.NullInt64
+	db.QueryRow("SELECT grand_total, member_id, payment, shift_id FROM transactions WHERE tx_id=?", txID).Scan(&txGrandTotal, &txMemberID, &txPayment, &txShiftID)
 
 	// Begin transaction for reversal
-	voidTx, _ := db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelDefault})
+	voidTx, err := db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelDefault})
+	if err != nil {
+		logError("handleVoidTransaction begin", err)
+		jsonResponse(w, map[string]string{"error": "Database error"}, 500)
+		return
+	}
 	defer voidTx.Rollback()
 
 	// 1. Update status
-	voidTx.Exec("UPDATE transactions SET status='voided', notes='voided by admin' WHERE tx_id=? AND status='completed'", txID)
+	if _, err := voidTx.Exec("UPDATE transactions SET status='voided', notes='voided by admin' WHERE tx_id=? AND status='completed'", txID); err != nil {
+		logError("handleVoidTransaction update status", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui status transaksi"}, 500)
+		return
+	}
 
-	// 2. Reverse stock via inventory movements
-	voidRows, _ := voidTx.Query("SELECT product_id, qty FROM tx_items WHERE tx_id=?", txID)
+	// 2. Collect line items first, close rows before mutating inside SQLite tx
+	voidRows, err := voidTx.Query("SELECT product_id, qty FROM tx_items WHERE tx_id=?", txID)
+	if err != nil {
+		logError("handleVoidTransaction query items", err)
+		jsonResponse(w, map[string]string{"error": "Gagal membaca item transaksi"}, 500)
+		return
+	}
 	var voidedItems []struct{ ProductID, Qty int }
 	for voidRows.Next() {
 		var item struct{ ProductID, Qty int }
-		voidRows.Scan(&item.ProductID, &item.Qty)
-		voidedItems = append(voidedItems, item)
-		var currentStock int
-		voidTx.QueryRow("SELECT stock FROM products WHERE id=?", item.ProductID).Scan(&currentStock)
-		voidTx.Exec("UPDATE products SET stock=stock+?, sync_status='pending' WHERE id=?", item.Qty, item.ProductID)
-		voidTx.Exec("INSERT INTO inventory_movements (product_id,movement_type,quantity,stock_before,stock_after,reference_type,reference_id,source,reason,user,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,'pending')",
-			item.ProductID, "sale_reversal", item.Qty, currentStock, currentStock+item.Qty, "transaction", txID, "void", "Void reversal", "admin")
+		if err := voidRows.Scan(&item.ProductID, &item.Qty); err == nil && item.ProductID > 0 {
+			voidedItems = append(voidedItems, item)
+		}
 	}
 	voidRows.Close()
 
+	// Reverse physical product stock via inventory movements (virtual items product_id <= 0 skipped)
+	for _, item := range voidedItems {
+		var currentStock int
+		if err := voidTx.QueryRow("SELECT stock FROM products WHERE id=?", item.ProductID).Scan(&currentStock); err != nil {
+			continue
+		}
+		if _, err := voidTx.Exec("UPDATE products SET stock=stock+?, sync_status='pending' WHERE id=?", item.Qty, item.ProductID); err != nil {
+			logError("handleVoidTransaction restore stock", err)
+			jsonResponse(w, map[string]string{"error": "Gagal mengembalikan stok produk"}, 500)
+			return
+		}
+		voidTx.Exec("INSERT INTO inventory_movements (product_id,movement_type,quantity,stock_before,stock_after,reference_type,reference_id,source,reason,user,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,'pending')",
+			item.ProductID, "sale_reversal", item.Qty, currentStock, currentStock+item.Qty, "transaction", txID, "void", "Void reversal", "admin")
+	}
+
 	// 3. Reverse member points
-	if txMemberID > 0 {
-		voidTx.Exec("UPDATE members SET points=points-?, sync_status='pending' WHERE id=? AND points>=?", txGrandTotal/1000, txMemberID, txGrandTotal/1000)
+	if txMemberID.Valid && strings.TrimSpace(txMemberID.String) != "" {
+		voidTx.Exec("UPDATE members SET points=points-?, sync_status='pending' WHERE (member_id=? OR CAST(id AS TEXT)=?) AND points>=?",
+			txGrandTotal/1000, txMemberID.String, txMemberID.String, txGrandTotal/1000)
 	}
 
 	// 4. Reverse cash/shift totals
-	var txShiftID int
-	db.QueryRow("SELECT shift_id FROM transactions WHERE tx_id=?", txID).Scan(&txShiftID)
-	if txShiftID > 0 {
-		voidTx.Exec("UPDATE shifts SET total_sales=total_sales-?, total_tx=total_tx-1, sync_status='pending' WHERE id=?", txGrandTotal, txShiftID)
+	if txShiftID.Valid && txShiftID.Int64 > 0 {
+		voidTx.Exec("UPDATE shifts SET total_sales=total_sales-?, total_tx=total_tx-1, sync_status='pending' WHERE id=?", txGrandTotal, txShiftID.Int64)
 		if txPayment == "CASH" {
-			voidTx.Exec("UPDATE shifts SET cash_sales=cash_sales-? WHERE id=?", txGrandTotal, txShiftID)
+			voidTx.Exec("UPDATE shifts SET cash_sales=cash_sales-? WHERE id=?", txGrandTotal, txShiftID.Int64)
 		}
 	}
 
@@ -1859,7 +1906,11 @@ func handleVoidTransaction(w http.ResponseWriter, r *http.Request) {
 	voidTx.Exec("INSERT INTO audit_log (action,entity,entity_id,user,details) VALUES (?,?,?,?,?)",
 		"void", "transaction", txID, "admin", fmt.Sprintf("Voided. Reversed stock for %d items, points %d, amount %d", len(voidedItems), txGrandTotal/1000, txGrandTotal))
 
-	voidTx.Commit()
+	if err := voidTx.Commit(); err != nil {
+		logError("handleVoidTransaction commit", err)
+		jsonResponse(w, map[string]string{"error": "Gagal menyimpan pembatalan transaksi"}, 500)
+		return
+	}
 	go TriggerSync()
 	jsonResponse(w, map[string]interface{}{"status": "ok", "message": "Transaction voided with full reversal"}, 200)
 }

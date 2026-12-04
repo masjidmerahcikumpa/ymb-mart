@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type { Product } from '@/types/product'
 import type { Shift } from '@/types/shift'
+import type { Member } from '@/types/member'
 import type { POSCartItem } from '@/types/transaction'
 import { usePOSStore } from '@/stores/usePOSStore'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -128,6 +129,7 @@ export const POSScreen: React.FC = () => {
     changeAmount: number;
     paymentMethod: string;
     customerName?: string;
+    member?: Member | null;
   } | null>(null)
 
   // Queries
@@ -163,6 +165,33 @@ export const POSScreen: React.FC = () => {
     }, 2500)
   }, [])
 
+  // Guarded product addition (prevents exceeding stock on repeated click/scan)
+  const handleAddProductChecked = useCallback(
+    (p: Product) => {
+      if (!currentShift) {
+        playBeep(false)
+        showToast('Shift kasir belum dibuka! Silakan buka shift kerja kasir terlebih dahulu.', 'error')
+        setShiftModalMode('open')
+        return
+      }
+      if (p.stock <= 0) {
+        playBeep(false)
+        showToast(`Stok ${p.name} habis!`, 'error')
+        return
+      }
+      const existing = cartItems.find((it) => it.product.id === p.id)
+      if (existing && existing.qty >= p.stock) {
+        playBeep(false)
+        showToast(`Stok ${p.name} hanya tersisa ${p.stock} ${p.unit || 'pcs'}!`, 'error')
+        return
+      }
+      playBeep(true)
+      addItem(p, 1)
+      showToast(`+1 ${p.name}`)
+    },
+    [currentShift, cartItems, addItem, showToast]
+  )
+
   // Barcode Scanner Handler
   const handleBarcodeScan = useCallback(
     (barcode: string) => {
@@ -178,20 +207,13 @@ export const POSScreen: React.FC = () => {
       )
 
       if (match) {
-        if (match.stock <= 0) {
-          playBeep(false)
-          showToast(`Stok ${match.name} habis!`, 'error')
-          return
-        }
-        playBeep(true)
-        addItem(match, 1)
-        showToast(`+1 ${match.name}`)
+        handleAddProductChecked(match)
       } else {
         playBeep(false)
         showToast(`Barcode ${barcode} tidak terdaftar!`, 'error')
       }
     },
-    [products, addItem, showToast, currentShift]
+    [products, handleAddProductChecked, showToast, currentShift]
   )
 
   useBarcodeScanner({
@@ -249,7 +271,7 @@ export const POSScreen: React.FC = () => {
     }
 
     const virtualProduct: Product = {
-      id: 990000 + Math.floor(Math.random() * 9999),
+      id: -((Date.now() % 10000000) + Math.floor(Math.random() * 1000) + 1),
       name: item.name,
       barcode: 'ETRANS',
       sku: `ET-${item.category}`,
@@ -293,10 +315,11 @@ export const POSScreen: React.FC = () => {
     const subtotal = getSubtotal()
     const totalDiscount = getTotalDiscount()
     const grandTotal = getGrandTotal()
+    const memberSnapshot = selectedMember
 
     const payload = {
       items: cartItems.map((it) => ({
-        product_id: it.product.id,
+        product_id: it.product.id <= 0 ? 0 : it.product.id,
         name: it.product.name,
         qty: it.qty,
         price: it.price,
@@ -306,12 +329,13 @@ export const POSScreen: React.FC = () => {
       total: subtotal,
       discount: totalDiscount,
       tax: 0,
+      infaq: infaqAmount,
       grand_total: grandTotal,
       payment: params.paymentMethod,
       amount_paid: params.amountPaid,
       change_amount: params.changeAmount,
-      customer_name: params.customerName || selectedMember?.name || '',
-      member_id: selectedMember?.member_id || undefined,
+      customer_name: params.customerName || memberSnapshot?.name || '',
+      member_id: memberSnapshot?.member_id || undefined,
       cashier: authUser?.displayName || authUser?.username || 'Kasir Toko',
       shift_id: currentShift.id,
       notes: 'Transaksi Kasir POS React',
@@ -319,7 +343,7 @@ export const POSScreen: React.FC = () => {
 
     const res = await submitCheckout(payload)
 
-    // Save for receipt
+    // Save for receipt before clearing cart state
     setLastTxReceipt({
       txId: res.tx_id,
       items: [...cartItems],
@@ -330,7 +354,8 @@ export const POSScreen: React.FC = () => {
       amountPaid: params.amountPaid,
       changeAmount: params.changeAmount,
       paymentMethod: params.paymentMethod,
-      customerName: params.customerName || selectedMember?.name,
+      customerName: params.customerName || memberSnapshot?.name,
+      member: memberSnapshot,
     })
 
     // Invalidate queries so stock updates immediately in grid
@@ -511,17 +536,7 @@ export const POSScreen: React.FC = () => {
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             searchQuery={searchQuery}
-            onAddProduct={(p) => {
-              if (!currentShift) {
-                playBeep(false)
-                showToast('Shift kasir belum dibuka! Silakan buka shift terlebih dahulu.', 'error')
-                setShiftModalMode('open')
-                return
-              }
-              playBeep(true)
-              addItem(p, 1)
-              showToast(`+1 ${p.name}`)
-            }}
+            onAddProduct={handleAddProductChecked}
             isLoading={isLoadingProducts}
           />
         </section>
@@ -589,7 +604,7 @@ export const POSScreen: React.FC = () => {
           paymentMethod={lastTxReceipt.paymentMethod}
           cashierName={authUser?.displayName || 'Kasir'}
           customerName={lastTxReceipt.customerName}
-          member={selectedMember}
+          member={lastTxReceipt.member}
           onNewTransaction={() => setLastTxReceipt(null)}
         />
       )}

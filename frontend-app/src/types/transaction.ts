@@ -22,6 +22,7 @@ export interface CheckoutPayload {
   total: number;
   discount: number;
   tax: number;
+  infaq?: number;
   grand_total: number;
   payment: string; // 'CASH' | 'QRIS' | 'TRANSFER' | 'DEBIT'
   amount_paid: number;
@@ -40,6 +41,7 @@ export interface Transaction {
   total: number;
   discount: number;
   tax: number;
+  infaq?: number;
   grand_total: number;
   payment: string;
   amount_paid: number;
@@ -66,6 +68,7 @@ export interface HoldTransaction {
   id: number;
   hold_id: string;
   customer_name: string;
-  items_json: string;
+  items?: POSCartItem[];
+  items_json?: string;
   created_at: string;
 }
