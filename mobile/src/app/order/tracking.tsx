@@ -32,6 +32,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore, CartItem, PlacedOrder } from '@/stores/useCartStore';
 import { useAddressStore } from '@/stores/useAddressStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 import {
   fetchOrderDetails,
   fetchStoreDeliveryConfig,
@@ -153,14 +154,14 @@ export default function OrderTrackingScreen() {
 
   const handleCallCourier = () => {
     const cleanPhone = driverPhone.replace(/[^0-9]/g, '');
-    Alert.alert(
-      'Hubungi Kurir',
-      `Menghubungi ${driverName} (${driverPhone})?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        { text: 'Panggil', onPress: () => Linking.openURL(`tel:${cleanPhone}`).catch(() => {}) },
-      ]
-    );
+    showAppAlert({
+      type: 'confirm',
+      title: 'Hubungi Kurir',
+      message: `Menghubungi ${driverName} (${driverPhone})?`,
+      cancelText: 'Batal',
+      confirmText: 'Panggil',
+      onConfirm: () => Linking.openURL(`tel:${cleanPhone}`).catch(() => {}),
+    });
   };
 
   const handleWhatsAppCourier = () => {
@@ -168,7 +169,11 @@ export default function OrderTrackingScreen() {
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.slice(1);
     const msg = `Halo ${driverName}, saya pemesan pesanan #${orderId} di Baiturrahman Mart.`;
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`).catch(() => {
-      Alert.alert('Gagal Membuka WhatsApp', 'Pastikan aplikasi WhatsApp terpasang di perangkat Anda.');
+      showAppAlert({
+        type: 'error',
+        title: 'Gagal Membuka WhatsApp',
+        message: 'Pastikan aplikasi WhatsApp terpasang di perangkat Anda.',
+      });
     });
   };
 
@@ -193,7 +198,13 @@ export default function OrderTrackingScreen() {
 
         <TouchableOpacity
           style={styles.navBtn}
-          onPress={() => Alert.alert('Bantuan Toko', 'Hubungi CS Baiturrahman Mart: 0811-2233-4455')}
+          onPress={() =>
+            showAppAlert({
+              type: 'info',
+              title: 'Bantuan Toko',
+              message: 'Silakan hubungi kasir / CS Baiturrahman Mart melalui menu Profil untuk bantuan pesanan ini.',
+            })
+          }
           activeOpacity={0.7}
         >
           <HelpCircle size={20} color={Colors.light.textSecondary} />

@@ -35,6 +35,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore, PlacedOrder, OrderStatus } from '@/stores/useCartStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 import { fetchOrdersHistory, BackendOrder } from '@/services/api';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 
@@ -151,17 +152,14 @@ export default function OrderHistoryScreen() {
 
   const handleReorder = (order: PlacedOrder) => {
     reorderItems(order.orderId);
-    Alert.alert(
-      'Produk Dimasukkan ke Keranjang! 🛒',
-      `${order.items.length} jenis produk dari pesanan #${order.orderId} telah dimasukkan ke keranjang belanja Anda.`,
-      [
-        { text: 'Lanjut Nanti', style: 'cancel' },
-        {
-          text: 'Buka Keranjang',
-          onPress: () => router.push('/cart' as any),
-        },
-      ]
-    );
+    showAppAlert({
+      type: 'success',
+      title: 'Dimasukkan ke Keranjang',
+      message: `${order.items.length} jenis produk dari pesanan #${order.orderId} telah dimasukkan ke keranjang belanja Anda.`,
+      cancelText: 'Lanjut Nanti',
+      confirmText: 'Buka Keranjang',
+      onConfirm: () => router.push('/cart' as any),
+    });
   };
 
   return (

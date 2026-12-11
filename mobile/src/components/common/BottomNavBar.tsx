@@ -17,7 +17,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ activeTab = 'home' }
         {/* 1. Beranda */}
         <TouchableOpacity
           style={styles.tabBtn}
-          onPress={() => router.push('/')}
+          onPress={() => {
+            if (activeTab !== 'home') router.replace('/');
+          }}
           activeOpacity={0.7}
         >
           <Home
@@ -39,7 +41,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ activeTab = 'home' }
         {/* 2. Kategori */}
         <TouchableOpacity
           style={styles.tabBtn}
-          onPress={() => router.push('/explore')}
+          onPress={() => {
+            if (activeTab !== 'categories') router.replace('/explore');
+          }}
           activeOpacity={0.7}
         >
           <LayoutGrid
@@ -61,7 +65,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ activeTab = 'home' }
         {/* 3. Riwayat */}
         <TouchableOpacity
           style={styles.tabBtn}
-          onPress={() => router.push('/order/history' as any)}
+          onPress={() => {
+            if (activeTab !== 'orders') router.replace('/order/history' as any);
+          }}
           activeOpacity={0.7}
         >
           <ClipboardList
@@ -83,7 +89,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ activeTab = 'home' }
         {/* 4. Akun */}
         <TouchableOpacity
           style={styles.tabBtn}
-          onPress={() => router.push('/profile' as any)}
+          onPress={() => {
+            if (activeTab !== 'profile') router.replace('/profile' as any);
+          }}
           activeOpacity={0.7}
         >
           <User

@@ -23,6 +23,7 @@ import {
   X,
   Check,
   TrendingUp,
+  ImagePlus,
 } from 'lucide-react'
 
 export const ProductManagement: React.FC = () => {
@@ -124,7 +125,48 @@ export const ProductManagement: React.FC = () => {
     unit: 'pcs',
     promo_price: 0,
     promo_active: 0,
+    image_url: '',
   })
+
+  const handleProductImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showErrorAlert('Format Tidak Valid', 'Silakan pilih file gambar (JPG, PNG, WebP).')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const maxDim = 480
+        let { width, height } = img
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width)
+            width = maxDim
+          } else {
+            width = Math.round((width * maxDim) / height)
+            height = maxDim
+          }
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF'
+          ctx.fillRect(0, 0, width, height)
+          ctx.drawImage(img, 0, 0, width, height)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+          setFormData((prev) => ({ ...prev, image_url: dataUrl }))
+        }
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ''
+  }
 
   const openAddModal = () => {
     setEditingProduct(null)
@@ -140,6 +182,7 @@ export const ProductManagement: React.FC = () => {
       unit: 'pcs',
       promo_price: 0,
       promo_active: 0,
+      image_url: '',
     })
     setIsFormOpen(true)
   }
@@ -158,6 +201,7 @@ export const ProductManagement: React.FC = () => {
       unit: p.unit || 'pcs',
       promo_price: p.promo_price || 0,
       promo_active: p.promo_active || 0,
+      image_url: p.image_url || '',
     })
     setIsFormOpen(true)
   }
@@ -182,6 +226,7 @@ export const ProductManagement: React.FC = () => {
         unit: formData.unit,
         promo_price: Number(formData.promo_price),
         promo_active: formData.promo_active,
+        image_url: formData.image_url,
       },
     })
   }
@@ -320,12 +365,27 @@ export const ProductManagement: React.FC = () => {
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-800">{p.name}</div>
-                        {isPromo && (
-                          <span className="inline-block mt-0.5 px-1.5 py-0.2 bg-red-100 text-red-700 font-bold text-[10px] rounded">
-                            Promo: {formatRupiah(p.promo_price || 0)}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2.5">
+                          {p.image_url ? (
+                            <img
+                              src={p.image_url}
+                              alt={p.name}
+                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                              <ImagePlus className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-semibold text-slate-800">{p.name}</div>
+                            {isPromo && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 bg-red-100 text-red-700 font-bold text-[10px] rounded">
+                                Promo: {formatRupiah(p.promo_price || 0)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3 px-3 font-mono text-slate-500 text-[11px]">
                         <div>{p.sku}</div>
@@ -473,6 +533,52 @@ export const ProductManagement: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#8b1538]"
                 />
+              </div>
+
+              {/* Product Photo Upload */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Foto Produk (Tampil di Aplikasi Mobile)
+                </label>
+                <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  {formData.image_url ? (
+                    <img
+                      src={formData.image_url}
+                      alt="Preview Produk"
+                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-lg bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                      <ImagePlus className="w-6 h-6" />
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="px-3 py-1.5 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5">
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        <span>{formData.image_url ? 'Ganti Foto' : 'Upload Foto'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleProductImageUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {formData.image_url && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData((prev) => ({ ...prev, image_url: '' }))}
+                          className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          Hapus Foto
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Otomatis dikompres (maks. 480px JPEG) agar ringan di HP & sinkron ke cloud.
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

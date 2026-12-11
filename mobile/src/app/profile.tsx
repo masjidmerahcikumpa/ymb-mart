@@ -39,6 +39,9 @@ import { BottomNavBar } from '@/components/common/BottomNavBar';
 import { AddressModal } from '@/components/common/AddressModal';
 import { AuthModal } from '@/components/common/AuthModal';
 import { useAddressStore } from '@/stores/useAddressStore';
+import { showAppAlert } from '@/stores/useAlertStore';
+import { fetchStoreDeliveryConfig } from '@/services/api';
+import { Linking } from 'react-native';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 export default function ProfileScreen() {
@@ -52,6 +55,33 @@ export default function ProfileScreen() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [storePhone, setStorePhone] = useState('');
+
+  React.useEffect(() => {
+    fetchStoreDeliveryConfig().then((cfg) => {
+      if (cfg.storePhone) setStorePhone(cfg.storePhone);
+    });
+  }, []);
+
+  const handleOpenCS = () => {
+    const clean = storePhone.replace(/[^0-9]/g, '');
+    if (clean) {
+      const wa = clean.startsWith('0') ? `62${clean.slice(1)}` : clean;
+      Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent('Assalamualaikum, saya butuh bantuan terkait Baiturrahman Mart.')}`).catch(() => {
+        showAppAlert({
+          type: 'info',
+          title: 'CS Baiturrahman Mart',
+          message: `Hubungi WhatsApp resmi toko: ${storePhone}`,
+        });
+      });
+    } else {
+      showAppAlert({
+        type: 'info',
+        title: 'CS Baiturrahman Mart',
+        message: 'Nomor WhatsApp CS toko belum diatur di Pengaturan POS Admin. Silakan hubungi kasir Masjid Baiturrahman.',
+      });
+    }
+  };
 
   const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
 
@@ -69,52 +99,56 @@ export default function ProfileScreen() {
 
   const handleRedeemReward = (title: string, cost: number) => {
     if (user.points < cost) {
-      Alert.alert(
-        'Poin Belum Cukup',
-        `Kamu membutuhkan ${cost.toLocaleString('id-ID')} poin untuk menukar ${title}. Poin saat ini: ${user.points.toLocaleString('id-ID')}`
-      );
+      showAppAlert({
+        type: 'warning',
+        title: 'Poin Belum Cukup',
+        message: `Kamu membutuhkan ${cost.toLocaleString('id-ID')} poin untuk menukar ${title}. Poin saat ini: ${user.points.toLocaleString('id-ID')}.`,
+      });
       return;
     }
 
-    Alert.alert(
-      'Konfirmasi Penukaran',
-      `Tukarkan ${cost.toLocaleString('id-ID')} poin dengan ${title}?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Tukarkan',
-          onPress: () => {
-            deductPoints(cost);
-            Alert.alert(
-              'Penukaran Berhasil! 🎉',
-              `Kupon/Hadiah ${title} telah ditambahkan ke akun Anda dan siap dipakai di kasir toko atau saat checkout online.`
-            );
-          },
-        },
-      ]
-    );
+    showAppAlert({
+      type: 'confirm',
+      title: 'Konfirmasi Penukaran',
+      message: `Tukarkan ${cost.toLocaleString('id-ID')} poin dengan ${title}?`,
+      cancelText: 'Batal',
+      confirmText: 'Tukarkan',
+      onConfirm: () => {
+        deductPoints(cost);
+        showAppAlert({
+          type: 'success',
+          title: 'Penukaran Berhasil',
+          message: `Kupon/Hadiah ${title} telah ditambahkan ke akun Anda dan siap dipakai di kasir toko.`,
+        });
+      },
+    });
   };
 
   const handleCopyMemberId = () => {
-    Alert.alert('Tersalin!', `Nomor Member ${user.memberId} berhasil disalin ke clipboard.`);
+    showAppAlert({
+      type: 'success',
+      title: 'Nomor Member',
+      message: `Nomor Member Anda: ${user.memberId}`,
+    });
   };
 
   const handleLogout = () => {
-    Alert.alert(
-      'Konfirmasi Keluar',
-      'Apakah Anda yakin ingin keluar dari akun member ini?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Keluar',
-          style: 'destructive',
-          onPress: () => {
-            logout();
-            Alert.alert('Berhasil Keluar', 'Anda sekarang dalam mode tamu.');
-          },
-        },
-      ]
-    );
+    showAppAlert({
+      type: 'confirm',
+      title: 'Konfirmasi Keluar',
+      message: 'Apakah Anda yakin ingin keluar dari akun member ini?',
+      cancelText: 'Batal',
+      confirmText: 'Keluar',
+      destructive: true,
+      onConfirm: () => {
+        logout();
+        showAppAlert({
+          type: 'info',
+          title: 'Berhasil Keluar',
+          message: 'Anda sekarang dalam mode tamu.',
+        });
+      },
+    });
   };
 
   return (
@@ -401,7 +435,7 @@ export default function ProfileScreen() {
             {/* Hubungi CS Toko */}
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={() => Alert.alert('CS Baiturrahman Mart', 'Hubungi WhatsApp resmi: 0812-3456-7890')}
+              onPress={handleOpenCS}
               activeOpacity={0.7}
             >
               <View style={styles.menuItemLeft}>
@@ -432,7 +466,7 @@ export default function ProfileScreen() {
                   <Text style={styles.menuItemTitle}>
                     {isAuthenticated ? 'Ganti Akun Member / Nomor WhatsApp' : 'Masuk Akun Member'}
                   </Text>
-                  <Text style={styles.menuItemSub}>Login instan dengan nomor WhatsApp & OTP</Text>
+                  <Text style={styles.menuItemSub}>Login menggunakan Nomor HP & PIN</Text>
                 </View>
               </View>
               <ChevronRight size={18} color={Colors.light.textMuted} />
@@ -480,7 +514,7 @@ export default function ProfileScreen() {
           <View style={styles.qrModalCard}>
             <View style={styles.qrModalHeader}>
               <View>
-                <Text style={styles.qrModalTitle}>QR Member YMB Gold</Text>
+                <Text style={styles.qrModalTitle}>QR Member {user.tier}</Text>
                 <Text style={styles.qrModalSub}>Tunjukkan ke kasir saat membayar di toko</Text>
               </View>
               <TouchableOpacity onPress={() => setShowQrModal(false)} style={styles.qrCloseBtn}>

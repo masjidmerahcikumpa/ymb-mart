@@ -27,47 +27,13 @@ interface BackendProductRaw {
   promo_active?: number;
   tax_rate?: number;
   active?: number;
+  image_url?: string;
 }
 
 interface BackendCategoryRaw {
   id: number;
   name: string;
   icon: string;
-}
-
-// Curated grocery images mapping by category / keyword for visual excellence
-function resolveProductImage(name: string, category: string): string {
-  const n = name.toLowerCase();
-  const c = category.toLowerCase();
-
-  if (n.includes('le mineral') || n.includes('mineral') || n.includes('aqua') || n.includes('air')) {
-    return 'https://images.unsplash.com/photo-1548839140-29a749e1bc4e?w=500&q=80';
-  }
-  if (n.includes('beras') || c.includes('sembako')) {
-    return 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&q=80';
-  }
-  if (n.includes('minyak') || n.includes('goreng')) {
-    return 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&q=80';
-  }
-  if (n.includes('telur')) {
-    return 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=500&q=80';
-  }
-  if (n.includes('ayam') || c.includes('daging')) {
-    return 'https://images.unsplash.com/photo-1587593810167-a84920ea0781?w=500&q=80';
-  }
-  if (n.includes('susu') || c.includes('susu')) {
-    return 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=500&q=80';
-  }
-  if (n.includes('mie') || n.includes('indomie')) {
-    return 'https://images.unsplash.com/photo-1612927601601-6638404737ce?w=500&q=80';
-  }
-  if (c.includes('snack') || c.includes('camilan')) {
-    return 'https://images.unsplash.com/photo-1621996346565-e3d5d6281729?w=500&q=80';
-  }
-  if (c.includes('minuman')) {
-    return 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500&q=80';
-  }
-  return 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&q=80';
 }
 
 function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
@@ -90,7 +56,7 @@ function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
     id: raw.id,
     sku: raw.sku,
     name: raw.name,
-    description: raw.description || `${raw.name} kualitas terbaik tersedia di Baiturrahman Mart.`,
+    description: raw.description || `${raw.name} tersedia di Baiturrahman Mart.`,
     price: raw.price,
     promoPrice,
     promoActive,
@@ -102,7 +68,7 @@ function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
     onlineStock,
     unit: raw.unit || 'pcs',
     barcode: raw.barcode || '',
-    imageUrl: resolveProductImage(raw.name, raw.category),
+    imageUrl: typeof raw.image_url === 'string' ? raw.image_url.trim() : '',
     isHalal: true,
     isBestSeller: onlineStock > 5,
   };
@@ -479,6 +445,7 @@ export async function fetchStoreDeliveryConfig(): Promise<{
   maxDeliveryKm: number;
   qrisImageData: string;
   qrisMerchantName: string;
+  storePhone: string;
 }> {
   const fallback = {
     storeLat: -6.4042,
@@ -486,6 +453,7 @@ export async function fetchStoreDeliveryConfig(): Promise<{
     maxDeliveryKm: 2,
     qrisImageData: '',
     qrisMerchantName: 'Baiturrahman Mart (ShopeePay QRIS)',
+    storePhone: '',
   };
   try {
     const res = await fetchWithTimeout(`${API_BASE_URL}/api/settings`, 6000);
@@ -503,6 +471,7 @@ export async function fetchStoreDeliveryConfig(): Promise<{
         typeof data?.qris_merchant_name === 'string' && data.qris_merchant_name.trim()
           ? data.qris_merchant_name.trim()
           : fallback.qrisMerchantName,
+      storePhone: typeof data?.store_phone === 'string' ? data.store_phone.trim() : '',
     };
   } catch (err) {
     console.warn('[API] fetchStoreDeliveryConfig fallback:', err);

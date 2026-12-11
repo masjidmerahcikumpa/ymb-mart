@@ -32,6 +32,7 @@ import { formatRupiah } from '@/utils/currency';
 import { Product } from '@/types/product';
 import { fetchProducts } from '@/services/api';
 import { useCartStore } from '@/stores/useCartStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 
 interface BarcodeScannerModalProps {
   visible: boolean;
@@ -114,20 +115,18 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const handleAddToCart = () => {
     if (!scannedProduct) return;
     addItem(scannedProduct, 1);
-    Alert.alert(
-      'Berhasil Ditambahkan! 🛒',
-      `${scannedProduct.name} dimasukkan ke keranjang belanja Anda.`,
-      [
-        { text: 'Lanjut Scan', onPress: () => setScanStatus('idle') },
-        {
-          text: 'Buka Keranjang',
-          onPress: () => {
-            onClose();
-            router.push('/cart' as any);
-          },
-        },
-      ]
-    );
+    showAppAlert({
+      type: 'success',
+      title: 'Berhasil Ditambahkan',
+      message: `${scannedProduct.name} dimasukkan ke keranjang belanja Anda.`,
+      cancelText: 'Lanjut Scan',
+      confirmText: 'Buka Keranjang',
+      onCancel: () => setScanStatus('idle'),
+      onConfirm: () => {
+        onClose();
+        router.push('/cart' as any);
+      },
+    });
   };
 
   const handleOpenDetail = () => {
@@ -310,29 +309,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 </TouchableOpacity>
               </View>
             ) : null}
-
-            {/* Quick Test Barcode Presets */}
-            <View style={styles.presetSection}>
-              <Text style={styles.presetTitle}>Uji Barcode Produk Toko (Klik untuk Test):</Text>
-              <View style={styles.presetChipsWrap}>
-                {[
-                  { name: 'Le Mineral', code: '8996001600269' },
-                  { name: 'Beras Ramos 5kg', code: '8991234567890' },
-                  { name: 'Minyak Tropical 2L', code: '8999876543210' },
-                  { name: 'Telur Ayam Fresh', code: '8992345678901' },
-                ].map((item) => (
-                  <TouchableOpacity
-                    key={item.code}
-                    style={styles.presetChip}
-                    onPress={() => handleLookup(item.code)}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.presetChipName}>{item.name}</Text>
-                    <Text style={styles.presetChipCode}>[{item.code.slice(-6)}]</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
 
             {/* Manual Barcode Input */}
             <View style={styles.manualInputRow}>

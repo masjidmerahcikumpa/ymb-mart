@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   StatusBar,
-  Alert,
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
@@ -24,20 +23,27 @@ import { AddressModal } from '@/components/common/AddressModal';
 import { BarcodeScannerModal } from '@/components/common/BarcodeScannerModal';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useCatalogStore } from '@/stores/useCatalogStore';
 
-import { fetchCategories, fetchProducts } from '@/services/api';
-import { Category, Product } from '@/types/product';
+import { Category } from '@/types/product';
 import { Colors, Spacing } from '@/constants/theme';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const [categories, setCategories] = useState<Category[]>([
-    { id: 'all', name: 'Semua', icon: '🛒' },
-  ]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const rawCategories = useCatalogStore((state) => state.categories);
+  const products = useCatalogStore((state) => state.products);
+  const isLoading = useCatalogStore((state) => state.isLoading);
+  const loadCatalog = useCatalogStore((state) => state.loadCatalog);
+
+  const categories = React.useMemo<Category[]>(() => {
+    const allCategory: Category = { id: 'all', name: 'Semua', icon: '🛒' };
+    return rawCategories.some((c) => c.id === 'all')
+      ? rawCategories
+      : [allCategory, ...rawCategories];
+  }, [rawCategories]);
+
   const [selectedCategory, setSelectedCategory] = useState<string | number>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [showAddressModal, setShowAddressModal] = useState<boolean>(false);
   const [showScannerModal, setShowScannerModal] = useState<boolean>(false);
@@ -48,35 +54,16 @@ export default function HomeScreen() {
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
       setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
     }
-
-    try {
-      const [fetchedCats, fetchedProds] = await Promise.all([
-        fetchCategories(),
-        fetchProducts(),
-      ]);
-
-      // Add "Semua" / All category at the beginning if not present
-      const allCategory: Category = { id: 'all', name: 'Semua', icon: '🛒' };
-      const formattedCats = fetchedCats.some((c) => c.id === 'all')
-        ? fetchedCats
-        : [allCategory, ...fetchedCats];
-
-      setCategories(formattedCats);
-      setProducts(fetchedProds);
-    } catch (err) {
-      console.warn('[HomeScreen] Error loading data:', err);
-    } finally {
-      setIsLoading(false);
+    await loadCatalog(isRefresh);
+    if (isRefresh) {
       setIsRefreshing(false);
     }
-  }, []);
+  }, [loadCatalog]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadCatalog(false);
+  }, [loadCatalog]);
 
   const filteredProducts = products.filter((p) => {
     const matchesSearch =
@@ -117,8 +104,6 @@ export default function HomeScreen() {
             : 'Atur Alamat Pengantaran (GPS)'
         }
         onPressAddress={() => setShowAddressModal(true)}
-        onPressNotification={() => Alert.alert('Notifikasi', 'Tidak ada notifikasi baru.')}
-        onPressWishlist={() => Alert.alert('Favorit', 'Daftar produk favorit Anda.')}
       />
 
       {/* 2. Search Bar + Barcode Scanner */}

@@ -41,6 +41,7 @@ import {
 import { useCartStore, CartItem, PlacedOrder } from '@/stores/useCartStore';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 import { AddressModal } from '@/components/common/AddressModal';
 import {
   createMobileOrder,
@@ -163,20 +164,25 @@ export default function CartScreen() {
         pos.longitude
       );
       if (dist > storeConfig.maxDeliveryKm) {
-        Alert.alert(
-          'Di Luar Jangkauan Antar',
-          `Lokasi Anda berjarak ${formatDistanceKm(dist)} dari Baiturrahman Mart (maksimal ${storeConfig.maxDeliveryKm} km). Silakan pilih "Ambil di Toko".`
-        );
+        showAppAlert({
+          type: 'warning',
+          title: 'Di Luar Jangkauan Antar',
+          message: `Lokasi Anda berjarak ${formatDistanceKm(dist)} dari Baiturrahman Mart (maksimal ${storeConfig.maxDeliveryKm} km). Silakan pilih "Ambil di Toko".`,
+        });
       }
     } catch (err: any) {
-      Alert.alert('Gagal Deteksi GPS', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+      showAppAlert({
+        type: 'error',
+        title: 'Gagal Deteksi GPS',
+        message: err?.message || 'Pastikan GPS dan izin lokasi aktif.',
+      });
     } finally {
       setIsDetectingGps(false);
     }
   };
 
-  // Calculations
-  const deliveryFee = fulfillment === 'delivery' ? (subtotal >= 30000 ? 0 : 8000) : 0;
+  // Calculations (Gratis Ongkir)
+  const deliveryFee = 0;
   const voucherDiscount = 0;
   const infaqAmount = includeInfaq ? 1500 : 0;
   const grandTotal = Math.max(0, subtotal + deliveryFee - voucherDiscount + infaqAmount);
@@ -204,32 +210,39 @@ export default function CartScreen() {
 
   const handleCheckout = async () => {
     if (cartList.length === 0) {
-      Alert.alert('Keranjang Kosong', 'Silakan pilih produk terlebih dahulu.');
+      showAppAlert({
+        type: 'warning',
+        title: 'Keranjang Kosong',
+        message: 'Silakan pilih produk terlebih dahulu.',
+      });
       return;
     }
 
     if (fulfillment === 'delivery') {
       if (!hasAddressGps) {
-        Alert.alert(
-          'Lokasi GPS Diperlukan',
-          'Silakan tekan tombol "Deteksi Lokasi GPS" pada kartu alamat agar kami dapat memastikan jarak pengantaran, atau pilih "Ambil di Toko".'
-        );
+        showAppAlert({
+          type: 'warning',
+          title: 'Lokasi GPS Diperlukan',
+          message: 'Silakan tambahkan alamat dan ambil lokasi GPS agar kami dapat memastikan jarak pengantaran, atau pilih "Ambil di Toko".',
+        });
         return;
       }
       if (isOutOfDeliveryRange && deliveryDistanceKm !== null) {
-        Alert.alert(
-          'Di Luar Jangkauan Antar',
-          `Alamat Anda berjarak ${formatDistanceKm(deliveryDistanceKm)} (maksimal ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart). Silakan pilih metode Ambil di Toko (Pickup).`
-        );
+        showAppAlert({
+          type: 'error',
+          title: 'Di Luar Jangkauan Antar',
+          message: `Alamat Anda berjarak ${formatDistanceKm(deliveryDistanceKm)} (maksimal ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart). Silakan pilih metode Ambil di Toko (Pickup).`,
+        });
         return;
       }
     }
 
     if (!qrisImageData) {
-      Alert.alert(
-        'QRIS Belum Tersedia',
-        'Gambar QRIS Merchant Toko belum diupload oleh Admin. Silakan hubungi kasir/admin toko terlebih dahulu.'
-      );
+      showAppAlert({
+        type: 'warning',
+        title: 'QRIS Belum Tersedia',
+        message: 'Gambar QRIS Merchant Toko belum diupload oleh Admin. Silakan hubungi kasir/admin toko terlebih dahulu.',
+      });
       return;
     }
 
@@ -257,10 +270,11 @@ export default function CartScreen() {
 
       const res = await createMobileOrder(payload);
       if (!res.success) {
-        Alert.alert(
-          'Stok Tidak Cukup / Gagal Pesan',
-          res.error || 'Mohon periksa kembali ketersediaan stok produk Anda.'
-        );
+        showAppAlert({
+          type: 'error',
+          title: 'Gagal Memproses Pesanan',
+          message: res.error || 'Mohon periksa kembali ketersediaan stok produk Anda.',
+        });
         return;
       }
 
@@ -271,7 +285,11 @@ export default function CartScreen() {
         setShowQrisModal(true);
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Gagal memproses pesanan ke server.');
+      showAppAlert({
+        type: 'error',
+        title: 'Terjadi Kesalahan',
+        message: err?.message || 'Gagal memproses pesanan ke server.',
+      });
     } finally {
       setIsSubmittingOrder(false);
     }
@@ -284,7 +302,11 @@ export default function CartScreen() {
     try {
       const res = await confirmMobileOrderTransfer(activeOrderNo);
       if (!res.success) {
-        Alert.alert('Gagal Konfirmasi', res.error || 'Gagal mengirim konfirmasi pembayaran ke kasir.');
+        showAppAlert({
+          type: 'error',
+          title: 'Gagal Konfirmasi',
+          message: res.error || 'Gagal mengirim konfirmasi pembayaran ke kasir.',
+        });
         setIsCheckingPayment(false);
         return;
       }
@@ -321,7 +343,11 @@ export default function CartScreen() {
       clearCart();
       router.push(`/order/tracking?id=${activeOrderNo}` as any);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Terjadi kesalahan verifikasi pembayaran.');
+      showAppAlert({
+        type: 'error',
+        title: 'Terjadi Kesalahan',
+        message: err?.message || 'Terjadi kesalahan verifikasi pembayaran.',
+      });
     } finally {
       setIsCheckingPayment(false);
     }
@@ -392,16 +418,15 @@ export default function CartScreen() {
         <TouchableOpacity
           style={styles.clearBtn}
           onPress={() => {
-            if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-              if (window.confirm('Kosongkan semua barang belanjaan di keranjang?')) {
-                clearCart();
-              }
-            } else {
-              Alert.alert('Kosongkan Keranjang?', 'Semua barang belanjaan akan dihapus.', [
-                { text: 'Batal', style: 'cancel' },
-                { text: 'Hapus', style: 'destructive', onPress: clearCart },
-              ]);
-            }
+            showAppAlert({
+              type: 'confirm',
+              title: 'Kosongkan Keranjang?',
+              message: 'Semua barang belanjaan di keranjang akan dihapus.',
+              cancelText: 'Batal',
+              confirmText: 'Hapus',
+              destructive: true,
+              onConfirm: clearCart,
+            });
           }}
           activeOpacity={0.7}
         >
@@ -716,10 +741,8 @@ export default function CartScreen() {
             <Text style={styles.summaryValue}>{formatRupiah(subtotal)}</Text>
           </View>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Biaya Pengiriman (Ongkir)</Text>
-            <Text style={styles.summaryValue}>
-              {deliveryFee === 0 ? <Text style={{ color: '#059669', fontWeight: '700' }}>GRATIS</Text> : formatRupiah(deliveryFee)}
-            </Text>
+            <Text style={styles.summaryLabel}>Biaya Pengiriman</Text>
+            <Text style={[styles.summaryValue, { color: '#059669', fontWeight: '700' }]}>GRATIS</Text>
           </View>
           {voucherDiscount > 0 && (
             <View style={styles.summaryRow}>

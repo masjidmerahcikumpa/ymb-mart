@@ -646,9 +646,9 @@ func handleResetUserPIN(w http.ResponseWriter, r *http.Request) {
 // === Products ===
 func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 	isAdmin := r.URL.Query().Get("admin") == "1"
-	q := "SELECT id,sku,name,description,price,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active FROM products WHERE active=1"
+	q := "SELECT id,sku,name,description,price,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
 	if isAdmin {
-		q = "SELECT id,sku,name,description,price,cost,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active FROM products WHERE active=1"
+		q = "SELECT id,sku,name,description,price,cost,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
 	}
 	var args []interface{}
 	if cat := r.URL.Query().Get("category"); cat != "" && cat != "Semua" {
@@ -689,7 +689,7 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		if isAdmin {
 			var p Product
-			rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active)
+			rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL)
 			onlineStock := p.Stock - p.ReservedStock - p.MinStock
 			if onlineStock < 0 {
 				onlineStock = 0
@@ -703,13 +703,14 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 				"stock": p.Stock, "reserved_stock": p.ReservedStock, "online_stock": onlineStock,
 				"min_stock": p.MinStock, "unit": p.Unit, "barcode": p.Barcode,
 				"promo_price": p.PromoPrice, "promo_active": p.PromoActive, "tax_rate": p.TaxRate, "active": p.Active,
+				"image_url": p.ImageURL,
 				"is_opname_locked": isLocked,
 			})
 		} else {
 			var id, price, stock, reservedStock, minStock, promoPrice, promoActive, active int
-			var sku, name, description, category, unit, barcode string
+			var sku, name, description, category, unit, barcode, imageURL string
 			var taxRate float64
-			rows.Scan(&id, &sku, &name, &description, &price, &category, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active)
+			rows.Scan(&id, &sku, &name, &description, &price, &category, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL)
 			onlineStock := stock - reservedStock - minStock
 			if onlineStock < 0 {
 				onlineStock = 0
@@ -721,6 +722,7 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 				"stock": stock, "reserved_stock": reservedStock, "online_stock": onlineStock,
 				"min_stock": minStock, "unit": unit, "barcode": barcode,
 				"promo_price": promoPrice, "promo_active": promoActive, "tax_rate": taxRate, "active": active,
+				"image_url": imageURL,
 				"is_opname_locked": isLocked,
 			})
 		}
@@ -770,8 +772,8 @@ func handleAddProduct(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "SKU '" + p.SKU + "' sudah terdaftar di sistem"}, 400)
 		return
 	}
-	_, err = db.Exec("INSERT INTO products (sku,name,description,price,cost,category,stock,min_stock,unit,barcode,tax_rate,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending')",
-		p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.TaxRate)
+	_, err = db.Exec("INSERT INTO products (sku,name,description,price,cost,category,stock,min_stock,unit,barcode,tax_rate,image_url,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
+		p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.TaxRate, p.ImageURL)
 	if err != nil {
 		logError("handleAddProduct", err)
 		jsonResponse(w, map[string]string{"error": "Gagal tambah produk: " + err.Error()}, 500)
@@ -792,8 +794,8 @@ func handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Invalid request"}, 400)
 		return
 	}
-	_, err := db.Exec("UPDATE products SET name=?,description=?,price=?,cost=?,category=?,stock=?,min_stock=?,unit=?,barcode=?,promo_price=?,promo_active=?,tax_rate=?,sync_status='pending' WHERE id=?",
-		p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, id)
+	_, err := db.Exec("UPDATE products SET name=?,description=?,price=?,cost=?,category=?,stock=?,min_stock=?,unit=?,barcode=?,promo_price=?,promo_active=?,tax_rate=?,image_url=?,sync_status='pending' WHERE id=?",
+		p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL, id)
 	if err != nil {
 		logError("handleUpdateProduct", err)
 		jsonResponse(w, map[string]string{"error": "Gagal update produk"}, 500)
@@ -4965,15 +4967,8 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Calculate grand total
-	deliveryFee := req.DeliveryFee
-	if fulfillmentType == "delivery" && deliveryFee == 0 {
-		if itemsSubtotal < 30000 {
-			deliveryFee = 8000
-		}
-	} else if fulfillmentType == "pickup" {
-		deliveryFee = 0
-	}
+	// Free delivery (Rp 0)
+	deliveryFee := 0
 
 	voucherDiscount := req.VoucherDiscount
 	if voucherDiscount > itemsSubtotal {

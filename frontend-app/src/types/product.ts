@@ -16,6 +16,7 @@ export interface Product {
   promo_active?: number;
   tax_rate?: number;
   active?: number;
+  image_url?: string;
 }
 
 export interface Category {

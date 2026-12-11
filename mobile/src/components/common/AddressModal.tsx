@@ -22,6 +22,7 @@ import {
 } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/theme';
 import { useAddressStore } from '@/stores/useAddressStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 import {
   calculateDistanceKm,
   DEFAULT_STORE_DELIVERY_CONFIG,
@@ -75,7 +76,7 @@ export const AddressModal: React.FC<AddressModalProps> = ({
     } catch (err: any) {
       const msg = err?.message || 'Gagal mendeteksi lokasi GPS.';
       setGpsError(msg);
-      Alert.alert('Gagal Deteksi GPS', msg);
+      showAppAlert({ type: 'error', title: 'Gagal Deteksi GPS', message: msg });
     } finally {
       setIsLocating(false);
     }
@@ -88,17 +89,23 @@ export const AddressModal: React.FC<AddressModalProps> = ({
 
   const handleSaveNew = () => {
     if (!recipientName.trim() || !phone.trim() || !addressLine.trim()) {
-      Alert.alert('Data Belum Lengkap', 'Mohon isi nama, no telepon, dan alamat lengkap.');
+      showAppAlert({
+        type: 'warning',
+        title: 'Data Belum Lengkap',
+        message: 'Mohon isi nama, no telepon, dan alamat lengkap.',
+      });
       return;
     }
 
     if (!hasValidCoords(latitude, longitude)) {
-      Alert.alert(
-        'Titik GPS Belum Diambil',
-        'Mohon tekan tombol "Ambil Lokasi GPS Saat Ini" agar kami dapat memastikan alamat berada dalam jangkauan antar maksimal ' +
+      showAppAlert({
+        type: 'warning',
+        title: 'Titik GPS Belum Diambil',
+        message:
+          'Mohon tekan tombol "Ambil Lokasi GPS Saat Ini" agar kami dapat memastikan alamat berada dalam jangkauan antar maksimal ' +
           storeConfig.maxDeliveryKm +
-          ' km.'
-      );
+          ' km.',
+      });
       return;
     }
 

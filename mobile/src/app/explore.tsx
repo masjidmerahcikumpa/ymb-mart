@@ -29,8 +29,7 @@ import { formatRupiah } from '@/utils/currency';
 import { useCartStore, CartItem } from '@/stores/useCartStore';
 import { FloatingCartBar } from '@/components/home/FloatingCartBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
-import { fetchCategories, fetchProducts } from '@/services/api';
-import { Category, Product } from '@/types/product';
+import { useCatalogStore } from '@/stores/useCatalogStore';
 
 export default function ExploreScreen() {
   const router = useRouter();
@@ -40,30 +39,13 @@ export default function ExploreScreen() {
   const [selectedCatId, setSelectedCatId] = useState<string | number>('all');
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc'>('default');
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const categories = useCatalogStore((state) => state.categories);
+  const products = useCatalogStore((state) => state.products);
+  const loadCatalog = useCatalogStore((state) => state.loadCatalog);
 
   React.useEffect(() => {
-    let isMounted = true;
-    async function initExploreData() {
-      try {
-        const [cats, prods] = await Promise.all([
-          fetchCategories(),
-          fetchProducts(),
-        ]);
-        if (isMounted) {
-          setCategories(cats);
-          setProducts(prods);
-        }
-      } catch (err) {
-        console.warn('[ExploreScreen] Error loading data:', err);
-      }
-    }
-    initExploreData();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    loadCatalog(false);
+  }, [loadCatalog]);
 
   // Cart store
   const items = useCartStore((state) => state.items);

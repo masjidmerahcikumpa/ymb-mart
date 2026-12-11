@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { MapPin, ChevronDown, Bell, Zap, Heart } from 'lucide-react-native';
+import { MapPin, ChevronDown, Zap } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/theme';
 
 interface HeaderProps {
@@ -47,24 +47,6 @@ export const Header: React.FC<HeaderProps> = ({
           </View>
         </TouchableOpacity>
 
-        {/* Action Buttons */}
-        <View style={styles.actions}>
-          <TouchableOpacity 
-            style={styles.iconBtn} 
-            onPress={onPressWishlist}
-            activeOpacity={0.7}
-          >
-            <Heart size={20} color={Colors.light.textSecondary} />
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.iconBtn} 
-            onPress={onPressNotification}
-            activeOpacity={0.7}
-          >
-            <Bell size={20} color={Colors.light.primary} />
-            <View style={styles.notifBadge} />
-          </TouchableOpacity>
-        </View>
       </View>
     </View>
   );

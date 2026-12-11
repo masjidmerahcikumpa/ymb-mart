@@ -184,6 +184,7 @@ type Product struct {
 	PromoActive   int     `json:"promo_active"`
 	TaxRate       float64 `json:"tax_rate"`
 	Active        int     `json:"active"`
+	ImageURL      string  `json:"image_url,omitempty"`
 	IsOpnameLocked bool   `json:"is_opname_locked"`
 }
 
@@ -405,6 +406,7 @@ func initDB() {
 		unit TEXT DEFAULT 'pcs', barcode TEXT DEFAULT '',
 		promo_price INTEGER DEFAULT 0, promo_active INTEGER DEFAULT 0,
 		tax_rate REAL DEFAULT -1,
+		image_url TEXT DEFAULT '',
 		active INTEGER DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE TABLE IF NOT EXISTS categories (
@@ -617,6 +619,7 @@ func initDB() {
 	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0`)
 	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0`)
 	db.Exec(`ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''`)
+	db.Exec(`ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS online_order_items (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
