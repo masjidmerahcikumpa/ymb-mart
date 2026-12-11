@@ -4672,6 +4672,8 @@ type MobileOrderReq struct {
 	CustomerPhone   string               `json:"customer_phone"`
 	FulfillmentType string               `json:"fulfillment_type"` // 'delivery' | 'pickup'
 	AddressText     string               `json:"address_text"`
+	DeliveryLat     float64              `json:"delivery_lat,omitempty"`
+	DeliveryLng     float64              `json:"delivery_lng,omitempty"`
 	InfaqAmount     int                  `json:"infaq_amount"`
 	VoucherDiscount int                  `json:"voucher_discount"`
 	DeliveryFee     int                  `json:"delivery_fee"`
@@ -4679,6 +4681,64 @@ type MobileOrderReq struct {
 	ShopperNotes    string               `json:"shopper_notes"`
 	PushToken       string               `json:"push_token"`
 	Items           []MobileOrderItemReq `json:"items"`
+}
+
+const (
+	defaultStoreLat      = -6.4042  // Masjid Jami' Baiturrahman (Jl. Tole Iskandar KM. 3, Sukmajaya, Depok)
+	defaultStoreLng      = 106.8415 // Masjid Jami' Baiturrahman
+	defaultMaxDeliveryKm = 2.0      // Maksimal jangkauan kurir antar (km)
+)
+
+// haversineKm computes great-circle distance in kilometers between two GPS points.
+func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
+	const earthRadiusKm = 6371.0
+	dLat := (lat2 - lat1) * math.Pi / 180.0
+	dLng := (lng2 - lng1) * math.Pi / 180.0
+	rLat1 := lat1 * math.Pi / 180.0
+	rLat2 := lat2 * math.Pi / 180.0
+
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(rLat1)*math.Cos(rLat2)*math.Sin(dLng/2)*math.Sin(dLng/2)
+	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+	return earthRadiusKm * c
+}
+
+// getStoreDeliveryConfig reads store GPS coordinates & max delivery radius from settings with safe fallbacks.
+func getStoreDeliveryConfig() (lat, lng, maxKm float64) {
+	lat, lng, maxKm = defaultStoreLat, defaultStoreLng, defaultMaxDeliveryKm
+	if db == nil {
+		return
+	}
+	rows, err := db.Query("SELECT key, value FROM settings WHERE key IN ('store_lat', 'store_lng', 'max_delivery_km')")
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			continue
+		}
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			continue
+		}
+		switch k {
+		case "store_lat":
+			if parsed >= -90 && parsed <= 90 && parsed != 0 {
+				lat = parsed
+			}
+		case "store_lng":
+			if parsed >= -180 && parsed <= 180 && parsed != 0 {
+				lng = parsed
+			}
+		case "max_delivery_km":
+			if parsed > 0 {
+				maxKm = parsed
+			}
+		}
+	}
+	return
 }
 
 type MobileOrderPayReq struct {
@@ -4763,6 +4823,41 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if len(req.Items) == 0 {
 		jsonResponse(w, map[string]string{"error": "Keranjang belanja kosong"}, 400)
 		return
+	}
+
+	fulfillmentType := strings.TrimSpace(strings.ToLower(req.FulfillmentType))
+	if fulfillmentType == "" {
+		fulfillmentType = "delivery"
+	}
+
+	var distanceKm float64
+	if fulfillmentType == "delivery" {
+		if req.DeliveryLat == 0 && req.DeliveryLng == 0 {
+			jsonResponse(w, map[string]interface{}{
+				"error": "Lokasi GPS pengantaran wajib diaktifkan untuk layanan antar. Silakan deteksi lokasi GPS Anda atau pilih Ambil di Toko (Pickup).",
+				"code":  "GPS_REQUIRED",
+			}, 400)
+			return
+		}
+		if req.DeliveryLat < -90 || req.DeliveryLat > 90 || req.DeliveryLng < -180 || req.DeliveryLng > 180 {
+			jsonResponse(w, map[string]interface{}{
+				"error": "Koordinat GPS pengantaran tidak valid",
+				"code":  "INVALID_COORDINATES",
+			}, 400)
+			return
+		}
+		storeLat, storeLng, maxKm := getStoreDeliveryConfig()
+		distanceKm = haversineKm(storeLat, storeLng, req.DeliveryLat, req.DeliveryLng)
+		if distanceKm > maxKm {
+			roundedDist := math.Round(distanceKm*100) / 100
+			jsonResponse(w, map[string]interface{}{
+				"error":           fmt.Sprintf("Maaf, alamat Anda berjarak %.2f km (di luar jangkauan antar maksimal %.1f km dari Baiturrahman Mart). Silakan pilih Ambil di Toko (Pickup).", roundedDist, maxKm),
+				"code":            "OUT_OF_DELIVERY_RANGE",
+				"distance_km":     roundedDist,
+				"max_delivery_km": maxKm,
+			}, 400)
+			return
+		}
 	}
 
 	// Generate Order ID YMB-YYYYMMDD-XXX
@@ -4872,11 +4967,11 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Calculate grand total
 	deliveryFee := req.DeliveryFee
-	if req.FulfillmentType == "delivery" && deliveryFee == 0 {
+	if fulfillmentType == "delivery" && deliveryFee == 0 {
 		if itemsSubtotal < 30000 {
 			deliveryFee = 8000
 		}
-	} else if req.FulfillmentType == "pickup" {
+	} else if fulfillmentType == "pickup" {
 		deliveryFee = 0
 	}
 
@@ -4891,25 +4986,28 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		grandTotal = 0
 	}
 
-	fulfillmentType := req.FulfillmentType
-	if fulfillmentType == "" {
-		fulfillmentType = "delivery"
-	}
-	paymentMethod := req.PaymentMethod
+	paymentMethod := strings.ToLower(strings.TrimSpace(req.PaymentMethod))
 	if paymentMethod == "" {
 		paymentMethod = "qris"
+	}
+
+	initialStatus := "pending_payment"
+	initialPaymentStatus := "unpaid"
+	if paymentMethod == "cod" {
+		initialStatus = "processing"
+		initialPaymentStatus = "cod_pending"
 	}
 
 	// Insert into online_orders
 	orderRes, err := sqlTx.Exec(`INSERT INTO online_orders (
 		order_no, member_id, customer_name, customer_phone, fulfillment_type, 
-		address_text, status, items_subtotal, delivery_fee, discount_amount, 
+		address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
 		infaq_amount, total_amount, payment_method, payment_status, shopper_notes,
 		driver_name, driver_phone, eta_minutes, expires_at, created_at, updated_at, sync_status, push_token
-	) VALUES (?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, 'unpaid', ?, 'Pak Joko (Kurir Kilat Masjid)', '+628123456789', 15, ?, ?, ?, 'pending', ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pak Joko (Kurir Kilat Masjid)', '+628123456789', 15, ?, ?, ?, 'pending', ?)`,
 		orderNo, req.MemberID, req.CustomerName, req.CustomerPhone, fulfillmentType,
-		req.AddressText, itemsSubtotal, deliveryFee, voucherDiscount,
-		infaqAmount, grandTotal, paymentMethod, req.ShopperNotes,
+		req.AddressText, req.DeliveryLat, req.DeliveryLng, initialStatus, itemsSubtotal, deliveryFee, voucherDiscount,
+		infaqAmount, grandTotal, paymentMethod, initialPaymentStatus, req.ShopperNotes,
 		expiresAt.UTC().Format("2006-01-02 15:04:05"), now.UTC().Format("2006-01-02 15:04:05"), now.UTC().Format("2006-01-02 15:04:05"),
 		req.PushToken,
 	)
@@ -4953,7 +5051,8 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 			"customer_name":  req.CustomerName,
 			"customer_phone": req.CustomerPhone,
 			"total_amount":   grandTotal,
-			"status":         "pending_payment",
+			"status":         initialStatus,
+			"payment_method": paymentMethod,
 			"items_count":    len(reservedItems),
 			"expires_at":     expiresAt.Format(time.RFC3339),
 		},
@@ -4968,8 +5067,10 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		"discount_amount":  voucherDiscount,
 		"infaq_amount":     infaqAmount,
 		"total_amount":     grandTotal,
+		"distance_km":      math.Round(distanceKm*100) / 100,
 		"fulfillment_type": fulfillmentType,
-		"status":           "pending_payment",
+		"status":           initialStatus,
+		"payment_status":   initialPaymentStatus,
 		"payment_method":   paymentMethod,
 		"expires_at":       expiresAt.Format(time.RFC3339),
 		"message":          "Stok berhasil di-reserve. Selesaikan pembayaran dalam 15 menit.",
@@ -5281,7 +5382,7 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 	memberID := r.URL.Query().Get("member_id")
 
 	query := `SELECT id, order_no, member_id, customer_name, customer_phone, fulfillment_type, 
-		address_text, status, items_subtotal, delivery_fee, discount_amount, infaq_amount, 
+		address_text, COALESCE(delivery_lat, 0), COALESCE(delivery_lng, 0), status, items_subtotal, delivery_fee, discount_amount, infaq_amount, 
 		total_amount, payment_method, payment_status, shopper_notes, driver_name, driver_phone, 
 		eta_minutes, expires_at, created_at FROM online_orders WHERE 1=1`
 	var args []interface{}
@@ -5311,9 +5412,10 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
 		var ordNo, memID, custName, custPhone, fulfill, addr, status, payMethod, payStatus, shopperNotes, driverName, driverPhone string
+		var delivLat, delivLng float64
 		var expiresAt, createdAt sql.NullString
 
-		rows.Scan(&id, &ordNo, &memID, &custName, &custPhone, &fulfill, &addr, &status,
+		rows.Scan(&id, &ordNo, &memID, &custName, &custPhone, &fulfill, &addr, &delivLat, &delivLng, &status,
 			&itemsSubtotal, &deliveryFee, &discountAmount, &infaqAmount, &totalAmount,
 			&payMethod, &payStatus, &shopperNotes, &driverName, &driverPhone, &etaMinutes,
 			&expiresAt, &createdAt)
@@ -5347,6 +5449,8 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 			"customer_phone":   custPhone,
 			"fulfillment_type": fulfill,
 			"address_text":     addr,
+			"delivery_lat":     delivLat,
+			"delivery_lng":     delivLng,
 			"status":           status,
 			"items_subtotal":   itemsSubtotal,
 			"delivery_fee":     deliveryFee,
@@ -5386,12 +5490,14 @@ func handleMobileUpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	validStatuses := map[string]bool{
-		"pending_payment": true,
-		"paid":            true,
-		"processing":      true,
-		"ready":           true,
-		"completed":       true,
-		"cancelled":       true,
+		"pending_payment":       true,
+		"awaiting_verification": true,
+		"paid":                  true,
+		"processing":            true,
+		"ready":                 true,
+		"delivering":            true,
+		"completed":             true,
+		"cancelled":             true,
 	}
 	if !validStatuses[req.Status] {
 		jsonResponse(w, map[string]string{"error": "Status tidak valid"}, 400)
@@ -5399,8 +5505,56 @@ func handleMobileUpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := nowWIB()
+	nowStr := now.Format("2006-01-02 15:04:05")
+
+	// If marking a COD/unpaid order as completed, deduct reserved stock & settle payment_status atomically
+	if req.Status == "completed" {
+		checkoutMu.Lock()
+		var payStatus string
+		errPay := db.QueryRow("SELECT COALESCE(payment_status, 'unpaid') FROM online_orders WHERE order_no = ?", req.OrderNo).Scan(&payStatus)
+		if errPay == nil && payStatus != "paid" {
+			if tx, txErr := db.BeginTx(context.Background(), nil); txErr == nil {
+				rows, qErr := tx.Query("SELECT product_id, qty FROM online_order_items WHERE order_no = ?", req.OrderNo)
+				if qErr == nil {
+					type itemQty struct{ pid, qty int }
+					var list []itemQty
+					for rows.Next() {
+						var it itemQty
+						if rows.Scan(&it.pid, &it.qty) == nil {
+							list = append(list, it)
+						}
+					}
+					rows.Close()
+					for _, it := range list {
+						tx.Exec("UPDATE products SET stock = MAX(0, stock - ?), reserved_stock = MAX(0, COALESCE(reserved_stock, 0) - ?), sync_status = 'pending' WHERE id = ?",
+							it.qty, it.qty, it.pid)
+					}
+				}
+				tx.Exec("UPDATE online_orders SET status = 'completed', payment_status = 'paid', updated_at = ?, sync_status = 'pending' WHERE order_no = ?",
+					nowStr, req.OrderNo)
+				tx.Commit()
+				checkoutMu.Unlock()
+
+				wsBroadcast(WSMessage{
+					Type: "ONLINE_ORDER_UPDATED",
+					Data: map[string]interface{}{"order_no": req.OrderNo, "status": "completed", "payment_status": "paid"},
+				})
+				go notifyOrderStatusChange(req.OrderNo, "completed")
+				jsonResponse(w, map[string]interface{}{
+					"success":        true,
+					"order_no":       req.OrderNo,
+					"status":         "completed",
+					"payment_status": "paid",
+					"message":        "Pesanan selesai dan stok telah dipotong",
+				}, 200)
+				return
+			}
+		}
+		checkoutMu.Unlock()
+	}
+
 	res, err := db.Exec("UPDATE online_orders SET status = ?, updated_at = ?, sync_status = 'pending' WHERE order_no = ?",
-		req.Status, now.Format("2006-01-02 15:04:05"), req.OrderNo)
+		req.Status, nowStr, req.OrderNo)
 	if err != nil {
 		logError("handleMobileUpdateOrderStatus", err)
 		jsonResponse(w, map[string]string{"error": "Gagal update status pesanan"}, 500)
@@ -5427,6 +5581,184 @@ func handleMobileUpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		"order_no": req.OrderNo,
 		"status":   req.Status,
 		"message":  "Status pesanan online berhasil diperbarui",
+	}, 200)
+}
+
+// handleMobileConfirmTransfer is called by the buyer after scanning the merchant QRIS (e.g., ShopeePay QRIS).
+// It moves the order to awaiting_verification so the cashier can verify incoming payment in Shopee Partner.
+func handleMobileConfirmTransfer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	var req struct {
+		OrderNo string `json:"order_no"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil || strings.TrimSpace(req.OrderNo) == "" {
+		jsonResponse(w, map[string]string{"error": "order_no wajib diisi"}, 400)
+		return
+	}
+	orderNo := strings.TrimSpace(req.OrderNo)
+
+	var currentStatus string
+	err := db.QueryRow("SELECT status FROM online_orders WHERE order_no = ?", orderNo).Scan(&currentStatus)
+	if err != nil {
+		jsonResponse(w, map[string]string{"error": "Pesanan tidak ditemukan"}, 404)
+		return
+	}
+	if currentStatus == "cancelled" {
+		jsonResponse(w, map[string]string{"error": "Pesanan sudah dibatalkan atau kadaluarsa"}, 400)
+		return
+	}
+	if currentStatus == "paid" || currentStatus == "processing" || currentStatus == "delivering" || currentStatus == "completed" {
+		jsonResponse(w, map[string]interface{}{
+			"success":  true,
+			"order_no": orderNo,
+			"status":   currentStatus,
+			"message":  "Pembayaran pesanan ini sudah terkonfirmasi",
+		}, 200)
+		return
+	}
+
+	nowStr := nowWIB().Format("2006-01-02 15:04:05")
+	_, err = db.Exec(`UPDATE online_orders
+		SET status = 'awaiting_verification', payment_status = 'awaiting_verification', updated_at = ?, sync_status = 'pending'
+		WHERE order_no = ?`, nowStr, orderNo)
+	if err != nil {
+		logError("handleMobileConfirmTransfer", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui status konfirmasi"}, 500)
+		return
+	}
+
+	wsBroadcast(WSMessage{
+		Type: "ONLINE_ORDER_AWAITING_VERIFICATION",
+		Data: map[string]interface{}{
+			"order_no": orderNo,
+			"status":   "awaiting_verification",
+		},
+	})
+
+	jsonResponse(w, map[string]interface{}{
+		"success":        true,
+		"order_no":       orderNo,
+		"status":         "awaiting_verification",
+		"payment_status": "awaiting_verification",
+		"message":        "Konfirmasi terkirim! Kasir sedang memverifikasi pembayaran masuk di QRIS Shopee Merchant.",
+	}, 200)
+}
+
+// handleAdminConfirmOnlinePayment is called by authenticated POS Kasir/Admin after verifying Shopee QRIS payment.
+func handleAdminConfirmOnlinePayment(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	var req struct {
+		OrderNo string `json:"order_no"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil || strings.TrimSpace(req.OrderNo) == "" {
+		jsonResponse(w, map[string]string{"error": "order_no wajib diisi"}, 400)
+		return
+	}
+	orderNo := strings.TrimSpace(req.OrderNo)
+
+	checkoutMu.Lock()
+	defer checkoutMu.Unlock()
+
+	sqlTx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		logError("handleAdminConfirmOnlinePayment begin", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memulai transaksi"}, 500)
+		return
+	}
+	defer sqlTx.Rollback()
+
+	var status, payStatus string
+	err = sqlTx.QueryRow("SELECT status, COALESCE(payment_status, 'unpaid') FROM online_orders WHERE order_no = ?", orderNo).
+		Scan(&status, &payStatus)
+	if err != nil {
+		jsonResponse(w, map[string]string{"error": "Pesanan tidak ditemukan"}, 404)
+		return
+	}
+	if status == "cancelled" {
+		jsonResponse(w, map[string]string{"error": "Pesanan sudah dibatalkan"}, 400)
+		return
+	}
+	if payStatus == "paid" {
+		jsonResponse(w, map[string]interface{}{
+			"success":        true,
+			"order_no":       orderNo,
+			"status":         status,
+			"payment_status": "paid",
+			"message":        "Pembayaran sudah dikonfirmasi sebelumnya",
+		}, 200)
+		return
+	}
+
+	// Deduct stock & release reserved_stock
+	rows, err := sqlTx.Query("SELECT product_id, qty FROM online_order_items WHERE order_no = ?", orderNo)
+	if err != nil {
+		logError("handleAdminConfirmOnlinePayment query items", err)
+		jsonResponse(w, map[string]string{"error": "Gagal membaca item pesanan"}, 500)
+		return
+	}
+	type itemQty struct{ pid, qty int }
+	var items []itemQty
+	for rows.Next() {
+		var it itemQty
+		if rows.Scan(&it.pid, &it.qty) == nil {
+			items = append(items, it)
+		}
+	}
+	rows.Close()
+
+	for _, it := range items {
+		_, err = sqlTx.Exec(`UPDATE products
+			SET stock = MAX(0, stock - ?), reserved_stock = MAX(0, COALESCE(reserved_stock, 0) - ?), sync_status = 'pending'
+			WHERE id = ?`, it.qty, it.qty, it.pid)
+		if err != nil {
+			logError("handleAdminConfirmOnlinePayment deduct stock", err)
+			jsonResponse(w, map[string]string{"error": "Gagal memotong stok produk"}, 500)
+			return
+		}
+	}
+
+	nextStatus := "paid"
+	if status == "delivering" || status == "completed" {
+		nextStatus = status
+	}
+	nowStr := nowWIB().Format("2006-01-02 15:04:05")
+	_, err = sqlTx.Exec(`UPDATE online_orders
+		SET status = ?, payment_status = 'paid', updated_at = ?, sync_status = 'pending'
+		WHERE order_no = ?`, nextStatus, nowStr, orderNo)
+	if err != nil {
+		logError("handleAdminConfirmOnlinePayment update order", err)
+		jsonResponse(w, map[string]string{"error": "Gagal menyimpan konfirmasi pembayaran"}, 500)
+		return
+	}
+
+	if err := sqlTx.Commit(); err != nil {
+		logError("handleAdminConfirmOnlinePayment commit", err)
+		jsonResponse(w, map[string]string{"error": "Gagal commit konfirmasi pembayaran"}, 500)
+		return
+	}
+
+	wsBroadcast(WSMessage{
+		Type: "ONLINE_ORDER_UPDATED",
+		Data: map[string]interface{}{
+			"order_no":       orderNo,
+			"status":         nextStatus,
+			"payment_status": "paid",
+		},
+	})
+	go notifyOrderStatusChange(orderNo, nextStatus)
+
+	jsonResponse(w, map[string]interface{}{
+		"success":        true,
+		"order_no":       orderNo,
+		"status":         nextStatus,
+		"payment_status": "paid",
+		"message":        "Pembayaran QRIS berhasil dikonfirmasi lunas & stok dipotong!",
 	}, 200)
 }
 

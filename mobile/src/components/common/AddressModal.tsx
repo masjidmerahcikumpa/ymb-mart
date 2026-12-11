@@ -8,6 +8,7 @@ import {
   TextInput,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import {
   X,
@@ -17,17 +18,31 @@ import {
   Home,
   Briefcase,
   Navigation,
-  Sparkles,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/theme';
-import { useAddressStore, CustomerAddress } from '@/stores/useAddressStore';
+import { useAddressStore } from '@/stores/useAddressStore';
+import {
+  calculateDistanceKm,
+  DEFAULT_STORE_DELIVERY_CONFIG,
+  formatDistanceKm,
+  getCurrentGPSPosition,
+  hasValidCoords,
+  StoreDeliveryConfig,
+} from '@/utils/location';
+import { LeafletMap } from '@/components/common/LeafletMap';
 
 interface AddressModalProps {
   visible: boolean;
   onClose: () => void;
+  storeConfig?: StoreDeliveryConfig;
 }
 
-export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) => {
+export const AddressModal: React.FC<AddressModalProps> = ({
+  visible,
+  onClose,
+  storeConfig = DEFAULT_STORE_DELIVERY_CONFIG,
+}) => {
   const addresses = useAddressStore((state) => state.addresses);
   const selectedId = useAddressStore((state) => state.selectedId);
   const selectAddress = useAddressStore((state) => state.selectAddress);
@@ -39,6 +54,32 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
   const [phone, setPhone] = useState('');
   const [addressLine, setAddressLine] = useState('');
   const [benchmarkNote, setBenchmarkNote] = useState('');
+  const [latitude, setLatitude] = useState<number | undefined>(undefined);
+  const [longitude, setLongitude] = useState<number | undefined>(undefined);
+  const [isLocating, setIsLocating] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  const formDistanceKm = hasValidCoords(latitude, longitude)
+    ? calculateDistanceKm(storeConfig.storeLat, storeConfig.storeLng, latitude!, longitude!)
+    : null;
+  const isFormOutOfRange =
+    formDistanceKm !== null && formDistanceKm > storeConfig.maxDeliveryKm;
+
+  const handleCaptureGPS = async () => {
+    setIsLocating(true);
+    setGpsError(null);
+    try {
+      const pos = await getCurrentGPSPosition();
+      setLatitude(pos.latitude);
+      setLongitude(pos.longitude);
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal mendeteksi lokasi GPS.';
+      setGpsError(msg);
+      Alert.alert('Gagal Deteksi GPS', msg);
+    } finally {
+      setIsLocating(false);
+    }
+  };
 
   const handleSelect = (id: string) => {
     selectAddress(id);
@@ -51,12 +92,24 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
       return;
     }
 
+    if (!hasValidCoords(latitude, longitude)) {
+      Alert.alert(
+        'Titik GPS Belum Diambil',
+        'Mohon tekan tombol "Ambil Lokasi GPS Saat Ini" agar kami dapat memastikan alamat berada dalam jangkauan antar maksimal ' +
+          storeConfig.maxDeliveryKm +
+          ' km.'
+      );
+      return;
+    }
+
     addAddress({
       label,
       recipientName: recipientName.trim(),
       phone: phone.trim(),
       addressLine: addressLine.trim(),
       benchmarkNote: benchmarkNote.trim() || 'Dekat area Masjid Baiturrahman',
+      latitude,
+      longitude,
       isPrimary: false,
     });
 
@@ -65,6 +118,9 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
     setPhone('');
     setAddressLine('');
     setBenchmarkNote('');
+    setLatitude(undefined);
+    setLongitude(undefined);
+    setGpsError(null);
     onClose();
   };
 
@@ -79,7 +135,9 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
                 {isAdding ? 'Tambah Alamat Pengiriman' : 'Pilih Alamat Antar'}
               </Text>
               <Text style={styles.subtitle}>
-                {isAdding ? 'Pastikan alamat akurat dalam radius 15–30 menit' : 'Kurir kami mengantar langsung dari Baiturrahman Mart'}
+                {isAdding
+                  ? `Layanan antar maksimal radius ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart`
+                  : `Kurir kami mengantar dalam radius maks ${storeConfig.maxDeliveryKm} km dari toko`}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
@@ -154,6 +212,80 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
                   onChangeText={setBenchmarkNote}
                 />
 
+                {/* Titik GPS Lokasi */}
+                <Text style={styles.inputLabel}>Titik GPS Lokasi (Wajib untuk Layanan Antar)</Text>
+                <TouchableOpacity
+                  style={styles.gpsBtn}
+                  onPress={handleCaptureGPS}
+                  disabled={isLocating}
+                  activeOpacity={0.8}
+                >
+                  {isLocating ? (
+                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                  ) : (
+                    <Navigation size={16} color={Colors.light.primary} />
+                  )}
+                  <Text style={styles.gpsBtnText}>
+                    {isLocating
+                      ? 'Mendeteksi lokasi GPS...'
+                      : hasValidCoords(latitude, longitude)
+                      ? 'Perbarui Lokasi GPS Saat Ini'
+                      : 'Ambil Lokasi GPS Saat Ini'}
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Peta Interaktif Leaflet.js (OpenStreetMap) + Radius 2 km */}
+                <View style={{ marginTop: 10 }}>
+                  <LeafletMap
+                    mode="picker"
+                    storeLat={storeConfig.storeLat}
+                    storeLng={storeConfig.storeLng}
+                    maxDeliveryKm={storeConfig.maxDeliveryKm}
+                    userLat={latitude}
+                    userLng={longitude}
+                    height={210}
+                    onSelectLocation={(lat, lng) => {
+                      setLatitude(lat);
+                      setLongitude(lng);
+                      setGpsError(null);
+                    }}
+                  />
+                </View>
+
+                {formDistanceKm !== null && (
+                  <View
+                    style={[
+                      styles.gpsStatusBox,
+                      isFormOutOfRange ? styles.gpsStatusBoxError : styles.gpsStatusBoxOk,
+                    ]}
+                  >
+                    {isFormOutOfRange ? (
+                      <AlertTriangle size={15} color="#DC2626" />
+                    ) : (
+                      <CheckCircle2 size={15} color="#059669" />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.gpsStatusTitle,
+                          isFormOutOfRange ? { color: '#991B1B' } : { color: '#065F46' },
+                        ]}
+                      >
+                        {isFormOutOfRange
+                          ? `Di luar jangkauan (${formatDistanceKm(formDistanceKm)} > ${storeConfig.maxDeliveryKm} km)`
+                          : `Dalam jangkauan antar (${formatDistanceKm(formDistanceKm)})`}
+                      </Text>
+                      <Text style={styles.gpsCoordsText}>
+                        GPS: {latitude?.toFixed(5)}, {longitude?.toFixed(5)}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                {gpsError ? (
+                  <Text style={styles.gpsErrorText}>{gpsError}</Text>
+                ) : null}
+
                 {/* Tombol Simpan Form */}
                 <View style={styles.formActionRow}>
                   <TouchableOpacity
@@ -177,6 +309,17 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
               <View style={styles.listContainer}>
                 {addresses.map((item) => {
                   const isSelected = item.id === selectedId;
+                  const itemHasGps = hasValidCoords(item.latitude, item.longitude);
+                  const itemDist = itemHasGps
+                    ? calculateDistanceKm(
+                        storeConfig.storeLat,
+                        storeConfig.storeLng,
+                        item.latitude!,
+                        item.longitude!
+                      )
+                    : null;
+                  const itemOutOfRange =
+                    itemDist !== null && itemDist > storeConfig.maxDeliveryKm;
                   return (
                     <TouchableOpacity
                       key={item.id}
@@ -192,6 +335,32 @@ export const AddressModal: React.FC<AddressModalProps> = ({ visible, onClose }) 
                           {item.isPrimary && (
                             <View style={styles.primaryBadge}>
                               <Text style={styles.primaryBadgeText}>Utama</Text>
+                            </View>
+                          )}
+                          {itemDist !== null ? (
+                            <View
+                              style={[
+                                styles.distBadge,
+                                itemOutOfRange ? styles.distBadgeOut : styles.distBadgeIn,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.distBadgeText,
+                                  itemOutOfRange
+                                    ? { color: '#B91C1C' }
+                                    : { color: '#047857' },
+                                ]}
+                              >
+                                {formatDistanceKm(itemDist)}
+                                {itemOutOfRange ? ' • Di luar radius' : ' • OK'}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View style={styles.distBadgeWarn}>
+                              <Text style={[styles.distBadgeText, { color: '#B45309' }]}>
+                                Belum ada GPS
+                              </Text>
                             </View>
                           )}
                         </View>
@@ -454,5 +623,74 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: Colors.light.primary,
+    backgroundColor: '#FDF7F8',
+  },
+  gpsBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.primary,
+  },
+  gpsStatusBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  gpsStatusBoxOk: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  gpsStatusBoxError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  gpsStatusTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  gpsCoordsText: {
+    fontSize: 10,
+    color: Colors.light.textMuted,
+    marginTop: 2,
+  },
+  gpsErrorText: {
+    fontSize: 11,
+    color: '#DC2626',
+    marginTop: 6,
+  },
+  distBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  distBadgeIn: {
+    backgroundColor: '#ECFDF5',
+  },
+  distBadgeOut: {
+    backgroundColor: '#FEF2F2',
+  },
+  distBadgeWarn: {
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  distBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

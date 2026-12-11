@@ -31,7 +31,20 @@ import {
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore, CartItem, PlacedOrder } from '@/stores/useCartStore';
-import { fetchOrderDetails, BackendOrder } from '@/services/api';
+import { useAddressStore } from '@/stores/useAddressStore';
+import {
+  fetchOrderDetails,
+  fetchStoreDeliveryConfig,
+  BackendOrder,
+} from '@/services/api';
+import {
+  calculateDistanceKm,
+  DEFAULT_STORE_DELIVERY_CONFIG,
+  formatDistanceKm,
+  hasValidCoords,
+  StoreDeliveryConfig,
+} from '@/utils/location';
+import { LeafletMap, TrackingStage } from '@/components/common/LeafletMap';
 
 export default function OrderTrackingScreen() {
   const router = useRouter();
@@ -56,6 +69,20 @@ export default function OrderTrackingScreen() {
   // Live Backend State
   const [backendOrder, setBackendOrder] = useState<BackendOrder | null>(null);
   const [isLoadingOrder, setIsLoadingOrder] = useState(false);
+  const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
+    DEFAULT_STORE_DELIVERY_CONFIG
+  );
+  const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchStoreDeliveryConfig().then((cfg) => {
+      if (mounted) setStoreConfig(cfg);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const loadOrder = useCallback(async () => {
     if (!orderId) return;
@@ -91,16 +118,36 @@ export default function OrderTrackingScreen() {
   const orderStatus = backendOrder?.status || (lastOrder?.status === 'active' ? 'delivering' : 'completed');
 
   const activeStep = useMemo(() => {
-    if (orderStatus === 'pending_payment') return 1;
-    if (orderStatus === 'paid') return 2;
+    if (orderStatus === 'pending_payment' || orderStatus === 'awaiting_verification') return 1;
+    if (orderStatus === 'paid' || orderStatus === 'processing' || orderStatus === 'ready') return 2;
     if (orderStatus === 'delivering') return 3;
     if (orderStatus === 'completed') return 4;
-    return 3;
+    return 2;
   }, [orderStatus]);
 
   const driverName = backendOrder?.driver_name || lastOrder?.driverName || 'Pak Joko (Kurir Kilat Masjid)';
   const driverPhone = backendOrder?.driver_phone || lastOrder?.driverPhone || '+628123456789';
   const etaMinutes = backendOrder?.eta_minutes ?? 12;
+
+  const destLat = hasValidCoords(backendOrder?.delivery_lat, backendOrder?.delivery_lng)
+    ? backendOrder?.delivery_lat
+    : selectedAddress?.latitude;
+  const destLng = hasValidCoords(backendOrder?.delivery_lat, backendOrder?.delivery_lng)
+    ? backendOrder?.delivery_lng
+    : selectedAddress?.longitude;
+
+  const distanceLabel = useMemo(() => {
+    if (!hasValidCoords(destLat, destLng)) return '';
+    return formatDistanceKm(
+      calculateDistanceKm(storeConfig.storeLat, storeConfig.storeLng, destLat!, destLng!)
+    );
+  }, [destLat, destLng, storeConfig]);
+
+  const trackingStage: TrackingStage = useMemo(() => {
+    if (orderStatus === 'completed') return 'completed';
+    if (orderStatus === 'delivering') return 'delivering';
+    return 'preparing';
+  }, [orderStatus]);
 
   const [showReceipt, setShowReceipt] = useState(false);
 
@@ -159,57 +206,32 @@ export default function OrderTrackingScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 🗺️ Live Map Simulation Card */}
+        {/* 🗺️ Leaflet.js OpenStreetMap Tracking Card */}
         <View style={styles.mapCard}>
-          <View style={styles.mapCanvas}>
-            {/* Background Map Grid Pattern */}
-            <View style={styles.gridLineHorizontal1} />
-            <View style={styles.gridLineHorizontal2} />
-            <View style={styles.gridLineVertical1} />
-            <View style={styles.gridLineVertical2} />
+          <LeafletMap
+            mode="tracking"
+            storeLat={storeConfig.storeLat}
+            storeLng={storeConfig.storeLng}
+            maxDeliveryKm={storeConfig.maxDeliveryKm}
+            userLat={destLat}
+            userLng={destLng}
+            height={230}
+            trackingStage={trackingStage}
+            driverName={driverName}
+            distanceLabel={distanceLabel}
+          />
 
-            {/* Store Pin (Start) */}
-            <View style={styles.storePin}>
-              <View style={styles.storeIconCircle}>
-                <Store size={14} color="#FFF" />
-              </View>
-              <Text style={styles.pinLabel}>Baiturrahman Mart</Text>
-            </View>
-
-            {/* Route Dashed Path */}
-            <View style={styles.routeLine} />
-
-            {/* Courier Motor Indicator */}
-            <View style={[
-              styles.courierPin,
-              activeStep <= 2 && { left: '16%' },
-              activeStep >= 4 && { left: '80%' },
-            ]}>
-              <View style={styles.pulseRing} />
-              <View style={styles.courierIconCircle}>
-                <Text style={{ fontSize: 16 }}>{activeStep >= 4 ? '🏠' : '🛵'}</Text>
-              </View>
-              <View style={styles.courierTag}>
-                <Text style={styles.courierTagText}>
-                  {activeStep === 4 ? 'Tiba di Rumah' : activeStep <= 2 ? 'Di Toko' : `${driverName.split(' ')[0]} (1.2 km)`}
-                </Text>
-              </View>
-            </View>
-
-            {/* Destination Pin (Home) */}
-            <View style={styles.homePin}>
-              <View style={styles.homeIconCircle}>
-                <MapPin size={14} color="#FFF" />
-              </View>
-              <Text style={styles.pinLabel}>Rumah Anda</Text>
-            </View>
-          </View>
-
-          {/* Express Guarantee Tag */}
+          {/* Express Guarantee & Status Stage Summary */}
           <View style={styles.mapFooter}>
             <View style={styles.expressTag}>
               <Zap size={13} color={Colors.light.secondary} fill={Colors.light.secondary} />
-              <Text style={styles.expressTagText}>Pengiriman Kilat Express • Kurir Toko Baiturrahman</Text>
+              <Text style={styles.expressTagText}>
+                {trackingStage === 'completed'
+                  ? 'Pesanan Selesai • Diterima di Tujuan'
+                  : trackingStage === 'delivering'
+                  ? `Sedang Diantar Kurir${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`
+                  : `Sedang Disiapkan di Toko${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`}
+              </Text>
             </View>
           </View>
         </View>
@@ -225,7 +247,13 @@ export default function OrderTrackingScreen() {
                 {activeStep === 4 ? 'Pesanan Selesai' : activeStep === 3 ? 'Estimasi Tiba Dalam' : 'Status Pengiriman'}
               </Text>
               <Text style={styles.etaTime}>
-                {activeStep === 4 ? 'Sudah Diterima' : activeStep === 3 ? `${etaMinutes} Menit Lagi` : 'Sedang Diproses Toko'}
+                {activeStep === 4
+                  ? 'Sudah Diterima'
+                  : activeStep === 3
+                  ? `${etaMinutes} Menit Lagi`
+                  : orderStatus === 'awaiting_verification'
+                  ? 'Kasir Cek QRIS Shopee'
+                  : 'Sedang Disiapkan Toko'}
               </Text>
             </View>
           </View>
@@ -239,7 +267,15 @@ export default function OrderTrackingScreen() {
               activeStep === 4 && { color: '#059669' },
               activeStep <= 2 && { color: '#D97706' },
             ]}>
-              {activeStep === 4 ? 'Selesai' : activeStep === 3 ? 'Di Jalan' : activeStep === 2 ? 'Dikemas' : 'Menunggu'}
+              {activeStep === 4
+                ? 'Selesai'
+                : activeStep === 3
+                ? 'Di Jalan'
+                : activeStep === 2
+                ? 'Disiapkan'
+                : orderStatus === 'awaiting_verification'
+                ? 'Verifikasi QRIS'
+                : 'Menunggu'}
             </Text>
           </View>
         </View>

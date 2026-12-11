@@ -31,6 +31,8 @@ import {
   AlertCircle,
   X,
   ArrowUpCircle,
+  QrCode,
+  Trash2,
 } from 'lucide-react'
 
 export const SystemSettings: React.FC = () => {
@@ -109,6 +111,48 @@ export const SystemSettings: React.FC = () => {
 
   const handleChange = (key: string, value: string) => {
     setFormData((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const handleQrisImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (PNG/JPG/WEBP)', 'error')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new window.Image()
+      img.onload = () => {
+        const maxDim = 520
+        let w = img.width
+        let h = img.height
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w)
+            w = maxDim
+          } else {
+            w = Math.round((w * maxDim) / h)
+            h = maxDim
+          }
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF'
+          ctx.fillRect(0, 0, w, h)
+          ctx.drawImage(img, 0, 0, w, h)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+          handleChange('qris_image_data', dataUrl)
+          showToast('Gambar QRIS dimuat. Klik "Simpan Perubahan" di bawah untuk menyimpan ke server!')
+        }
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ''
   }
 
   const handleSave = (e: React.FormEvent) => {
@@ -495,6 +539,41 @@ export const SystemSettings: React.FC = () => {
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
                     />
                   </div>
+
+                  <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Latitude Toko (GPS)</label>
+                      <input
+                        type="text"
+                        value={formData['store_lat'] || '-6.4042'}
+                        onChange={(e) => handleChange('store_lat', e.target.value)}
+                        placeholder="-6.4042"
+                        className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#8b1538]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Longitude Toko (GPS)</label>
+                      <input
+                        type="text"
+                        value={formData['store_lng'] || '106.8415'}
+                        onChange={(e) => handleChange('store_lng', e.target.value)}
+                        placeholder="106.8415"
+                        className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#8b1538]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Maks Radius Antar (km)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.5"
+                        value={formData['max_delivery_km'] || '2'}
+                        onChange={(e) => handleChange('max_delivery_km', e.target.value)}
+                        placeholder="2"
+                        className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -560,6 +639,77 @@ export const SystemSettings: React.FC = () => {
                     <p className="text-[10px] text-slate-400 mt-1">
                       Batas jumlah stok barang yang memicu peringatan restock cerdas AI.
                     </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* QRIS Merchant ShopeePay Upload */}
+              <div className="pt-4 border-t border-slate-100">
+                <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-[#8b1538]" />
+                  <span>QRIS Merchant Toko (ShopeePay / All E-Wallet)</span>
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Nama Merchant QRIS
+                      </label>
+                      <input
+                        type="text"
+                        value={formData['qris_merchant_name'] || 'Baiturrahman Mart (ShopeePay QRIS)'}
+                        onChange={(e) => handleChange('qris_merchant_name', e.target.value)}
+                        placeholder="Baiturrahman Mart (ShopeePay QRIS)"
+                        className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Upload Gambar QRIS Merchant (PNG/JPG)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleQrisImageUpload}
+                        className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#8b1538] file:text-white hover:file:bg-[#70102d] cursor-pointer"
+                      />
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        Gambar QRIS ini otomatis muncul di aplikasi mobile saat pembeli memilih metode bayar QRIS. Kasir mengecek uang masuk di aplikasi Shopee Partner lalu klik Konfirmasi Lunas di menu Order Online.
+                      </p>
+                    </div>
+                    {formData['qris_image_data'] && (
+                      <button
+                        type="button"
+                        onClick={() => handleChange('qris_image_data', '')}
+                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus Gambar QRIS</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl flex flex-col items-center justify-center min-h-[170px]">
+                    {formData['qris_image_data'] ? (
+                      <>
+                        <img
+                          src={formData['qris_image_data']}
+                          alt="Preview QRIS Merchant"
+                          className="w-40 h-40 object-contain rounded-lg border border-slate-200 bg-white p-1"
+                        />
+                        <span className="text-[11px] font-bold text-emerald-700 mt-2">
+                          QRIS Merchant Aktif
+                        </span>
+                      </>
+                    ) : (
+                      <div className="text-center text-xs text-slate-400 space-y-1">
+                        <QrCode className="w-8 h-8 mx-auto text-slate-300" />
+                        <p className="font-semibold text-slate-500">Belum ada gambar QRIS</p>
+                        <p className="text-[10px]">
+                          Upload QRIS Shopee Merchant jika sudah tersedia
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

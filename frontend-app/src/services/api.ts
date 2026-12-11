@@ -687,3 +687,90 @@ export async function applyAppUpdate(): Promise<{ status: string; message: strin
     method: 'POST',
   })
 }
+
+// === Online Orders (Mobile App Integration) ===
+export interface OnlineOrderItem {
+  product_id: number
+  product_name: string
+  price: number
+  qty: number
+  subtotal: number
+  shopper_note?: string
+}
+
+export interface OnlineOrder {
+  id: number
+  order_no: string
+  member_id: string
+  customer_name: string
+  customer_phone: string
+  fulfillment_type: 'delivery' | 'pickup'
+  address_text: string
+  delivery_lat?: number
+  delivery_lng?: number
+  status:
+    | 'pending_payment'
+    | 'awaiting_verification'
+    | 'paid'
+    | 'processing'
+    | 'ready'
+    | 'delivering'
+    | 'completed'
+    | 'cancelled'
+  items_subtotal: number
+  delivery_fee: number
+  discount_amount: number
+  infaq_amount: number
+  total_amount: number
+  payment_method: string
+  payment_status: string
+  shopper_notes?: string
+  driver_name?: string
+  driver_phone?: string
+  eta_minutes?: number
+  expires_at?: string
+  created_at: string
+  items?: OnlineOrderItem[]
+}
+
+export async function fetchOnlineOrders(): Promise<OnlineOrder[]> {
+  const data = await request<OnlineOrder[] | null>('/api/mobile/orders')
+  return Array.isArray(data) ? data : []
+}
+
+export async function confirmOnlineOrderPayment(
+  orderNo: string
+): Promise<{ success: boolean; status: string; message: string }> {
+  return request<{ success: boolean; status: string; message: string }>(
+    '/api/admin/online-orders/confirm-payment',
+    {
+      method: 'POST',
+      body: JSON.stringify({ order_no: orderNo }),
+    }
+  )
+}
+
+export async function updateOnlineOrderStatus(
+  orderNo: string,
+  status: string
+): Promise<{ success: boolean; status: string; message: string }> {
+  return request<{ success: boolean; status: string; message: string }>(
+    '/api/mobile/orders/status',
+    {
+      method: 'POST',
+      body: JSON.stringify({ order_no: orderNo, status }),
+    }
+  )
+}
+
+export async function cancelOnlineOrder(
+  orderNo: string
+): Promise<{ success: boolean; status: string; message: string }> {
+  return request<{ success: boolean; status: string; message: string }>(
+    '/api/mobile/orders/cancel',
+    {
+      method: 'POST',
+      body: JSON.stringify({ order_no: orderNo }),
+    }
+  )
+}

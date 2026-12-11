@@ -1,4 +1,14 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  loginMobileMember,
+  registerMobileMember,
+  fetchMobileMemberProfile,
+  MobileMemberDTO,
+} from '@/services/api';
+import { useAddressStore } from '@/stores/useAddressStore';
+
+const AUTH_STORAGE_KEY = 'ymb_mart_member_session_v1';
 
 export interface UserProfile {
   name: string;
@@ -11,127 +21,179 @@ export interface UserProfile {
   joinedDate?: string;
 }
 
-export const PRESET_USERS: Record<string, UserProfile> = {
-  ahmad: {
-    name: 'H. Ahmad Syarif',
-    phone: '0812-3456-7890',
-    memberId: 'YMB-8829-1092',
-    tier: 'VIP GOLD',
-    points: 1450,
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&q=80',
-    email: 'ahmad.syarif@baiturrahman.id',
-    joinedDate: 'Februari 2024',
-  },
-  maryam: {
-    name: 'Hj. Maryam Zulaikha',
-    phone: '0819-8765-4321',
-    memberId: 'YMB-5512-3041',
-    tier: 'SILVER',
-    points: 820,
-    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&q=80',
-    email: 'maryam.z@gmail.com',
-    joinedDate: 'Juni 2025',
-  },
-  fauzan: {
-    name: 'Ustadz Fauzan Al-Banjari',
-    phone: '0857-1122-3344',
-    memberId: 'YMB-1001-0008',
-    tier: 'PLATINUM',
-    points: 3680,
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&q=80',
-    email: 'fauzan.dakwah@masjid.id',
-    joinedDate: 'Januari 2023',
-  },
+const GUEST_USER: UserProfile = {
+  name: 'Tamu Baiturrahman',
+  phone: '',
+  memberId: 'GUEST-0000',
+  tier: 'REGULER',
+  points: 0,
 };
+
+function mapMemberDTO(m: MobileMemberDTO): UserProfile {
+  return {
+    name: m.name,
+    phone: m.phone,
+    memberId: m.member_id,
+    tier: m.tier || 'REGULER',
+    points: typeof m.points === 'number' ? m.points : 0,
+    email: m.email || '',
+    joinedDate: m.joined_date || '',
+  };
+}
+
+async function persistSession(isAuthenticated: boolean, user: UserProfile) {
+  try {
+    if (!isAuthenticated) {
+      await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+    } else {
+      await AsyncStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ isAuthenticated, user })
+      );
+    }
+  } catch (err) {
+    console.warn('[AuthStore] persistSession error:', err);
+  }
+}
+
+export interface AuthActionResult {
+  success: boolean;
+  error?: string;
+  code?: string;
+  message?: string;
+}
 
 interface AuthState {
   isAuthenticated: boolean;
+  isHydrated: boolean;
   user: UserProfile;
-  loginWithPhone: (phone: string, name?: string) => Promise<boolean>;
-  loginAsPreset: (presetKey: keyof typeof PRESET_USERS) => void;
-  logout: () => void;
+  hydrateAuth: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  login: (phone: string, pin: string) => Promise<AuthActionResult>;
+  register: (payload: {
+    name: string;
+    phone: string;
+    pin: string;
+    email?: string;
+  }) => Promise<AuthActionResult>;
+  logout: () => Promise<void>;
   deductPoints: (amount: number) => boolean;
   addPoints: (amount: number) => void;
   updateProfile: (updates: Partial<UserProfile>) => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  isAuthenticated: true,
-  user: PRESET_USERS.ahmad,
+  isAuthenticated: false,
+  isHydrated: false,
+  user: GUEST_USER,
 
-  loginWithPhone: async (phone: string, name?: string) => {
-    const cleaned = phone.replace(/[^0-9]/g, '');
-    const formatted = cleaned.startsWith('0') ? cleaned : `0${cleaned}`;
-
-    const foundPreset = Object.values(PRESET_USERS).find(
-      (u) => u.phone.replace(/[^0-9]/g, '') === formatted
-    );
-
-    if (foundPreset) {
-      set({ isAuthenticated: true, user: foundPreset });
-      return true;
+  hydrateAuth: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.isAuthenticated && parsed?.user?.memberId) {
+          set({
+            isAuthenticated: true,
+            user: parsed.user,
+            isHydrated: true,
+          });
+          // Silently refresh latest points/tier & saved addresses from server
+          get().refreshProfile().catch(() => {});
+          useAddressStore
+            .getState()
+            .loadAddresses(parsed.user.phone, parsed.user.memberId)
+            .catch(() => {});
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('[AuthStore] hydrateAuth error:', err);
     }
-
-    const newMemberId = `YMB-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newUser: UserProfile = {
-      name: name?.trim() || `Jamaah ${formatted.slice(-4)}`,
-      phone: formatted,
-      memberId: newMemberId,
-      tier: 'SILVER',
-      points: 250,
-      joinedDate: 'Hari Ini',
-    };
-
-    set({ isAuthenticated: true, user: newUser });
-    return true;
+    set({ isHydrated: true });
   },
 
-  loginAsPreset: (presetKey: keyof typeof PRESET_USERS) => {
-    if (PRESET_USERS[presetKey]) {
-      set({ isAuthenticated: true, user: PRESET_USERS[presetKey] });
+  refreshProfile: async () => {
+    const { isAuthenticated, user } = get();
+    if (!isAuthenticated || (!user.memberId && !user.phone)) return;
+    const res = await fetchMobileMemberProfile(user.memberId, user.phone);
+    if (res.success && res.member) {
+      const updated = mapMemberDTO(res.member);
+      set({ user: updated });
+      await persistSession(true, updated);
     }
   },
 
-  logout: () => {
+  login: async (phone: string, pin: string) => {
+    const res = await loginMobileMember(phone, pin);
+    if (!res.success || !res.member) {
+      return {
+        success: false,
+        error: res.error || 'Gagal masuk. Periksa nomor HP dan PIN Anda.',
+        code: res.code,
+      };
+    }
+    const profile = mapMemberDTO(res.member);
+    set({ isAuthenticated: true, user: profile });
+    await persistSession(true, profile);
+    useAddressStore
+      .getState()
+      .loadAddresses(profile.phone, profile.memberId)
+      .catch(() => {});
+    return { success: true, message: res.message };
+  },
+
+  register: async (payload) => {
+    const res = await registerMobileMember(payload);
+    if (!res.success || !res.member) {
+      return {
+        success: false,
+        error: res.error || 'Gagal mendaftar member baru.',
+        code: res.code,
+      };
+    }
+    const profile = mapMemberDTO(res.member);
+    set({ isAuthenticated: true, user: profile });
+    await persistSession(true, profile);
+    useAddressStore
+      .getState()
+      .loadAddresses(profile.phone, profile.memberId)
+      .catch(() => {});
+    return { success: true, message: res.message };
+  },
+
+  logout: async () => {
     set({
       isAuthenticated: false,
-      user: {
-        name: 'Tamu Baiturrahman',
-        phone: '',
-        memberId: 'GUEST-0000',
-        tier: 'REGULER',
-        points: 0,
-      },
+      user: GUEST_USER,
     });
+    await persistSession(false, GUEST_USER);
   },
 
   deductPoints: (amount: number) => {
     const current = get().user.points;
     if (current < amount) return false;
-    set((state) => ({
-      user: {
-        ...state.user,
-        points: state.user.points - amount,
-      },
-    }));
+    const updated = { ...get().user, points: current - amount };
+    set({ user: updated });
+    if (get().isAuthenticated) {
+      persistSession(true, updated).catch(() => {});
+    }
     return true;
   },
 
   addPoints: (amount: number) => {
-    set((state) => ({
-      user: {
-        ...state.user,
-        points: state.user.points + amount,
-      },
-    }));
+    const updated = { ...get().user, points: get().user.points + amount };
+    set({ user: updated });
+    if (get().isAuthenticated) {
+      persistSession(true, updated).catch(() => {});
+    }
   },
 
   updateProfile: (updates: Partial<UserProfile>) => {
-    set((state) => ({
-      user: {
-        ...state.user,
-        ...updates,
-      },
-    }));
+    const updated = { ...get().user, ...updates };
+    set({ user: updated });
+    if (get().isAuthenticated) {
+      persistSession(true, updated).catch(() => {});
+    }
   },
 }));

@@ -252,6 +252,14 @@ func setupRouter() *http.ServeMux {
 			handleMobilePayOrder(w, r)
 		}
 	})
+	mux.HandleFunc("/api/mobile/orders/confirm-transfer", handleMobileConfirmTransfer)
+	mux.HandleFunc("/api/admin/online-orders/confirm-payment", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAuth(r, "") {
+			jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
+			return
+		}
+		handleAdminConfirmOnlinePayment(w, r)
+	})
 	mux.HandleFunc("/api/mobile/orders/cancel", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			handleMobileCancelOrder(w, r)
@@ -264,6 +272,27 @@ func setupRouter() *http.ServeMux {
 	})
 	mux.HandleFunc("/api/mobile/orders/cleanup", handleCleanupExpiredOrders)
 	mux.HandleFunc("/api/mobile/push-token", handleMobileRegisterPushToken)
+	mux.HandleFunc("/api/mobile/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			handleMobileAuthRegister(w, r)
+		} else {
+			http.Error(w, "Method not allowed", 405)
+		}
+	})
+	mux.HandleFunc("/api/mobile/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			handleMobileAuthLogin(w, r)
+		} else {
+			http.Error(w, "Method not allowed", 405)
+		}
+	})
+	mux.HandleFunc("/api/mobile/auth/profile", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			handleMobileAuthProfile(w, r)
+		} else {
+			http.Error(w, "Method not allowed", 405)
+		}
+	})
 	mux.HandleFunc("/api/mobile/addresses", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			handleMobileGetAddresses(w, r)

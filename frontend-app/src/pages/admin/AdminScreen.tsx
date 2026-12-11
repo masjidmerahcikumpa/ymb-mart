@@ -27,10 +27,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ArrowUpCircle,
+  Smartphone,
 } from 'lucide-react'
 
 import { AdminDashboard } from '@/components/admin/AdminDashboard'
 import { TransactionHistory } from '@/components/admin/TransactionHistory'
+import { OnlineOrdersManager } from '@/components/admin/OnlineOrdersManager'
 import { DailyReportView } from '@/components/admin/DailyReportView'
 import { CashFlowManagement } from '@/components/admin/CashFlowManagement'
 import { ETransReportView } from '@/components/admin/ETransReportView'
@@ -48,6 +50,7 @@ type AdminTab =
   | 'dashboard'
   | 'daily'
   | 'transactions'
+  | 'online_orders'
   | 'etrans'
   | 'cash'
   | 'shifts'
@@ -188,6 +191,18 @@ export const AdminScreen: React.FC = () => {
               >
                 <Receipt className="w-4 h-4 shrink-0" />
                 <span>Riwayat Transaksi</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('online_orders')}
+                className={`flex items-center gap-3 w-full px-3 py-2 text-xs font-semibold rounded-xl transition-all ${
+                  activeTab === 'online_orders'
+                    ? 'bg-[#8b1538] text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                }`}
+              >
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>Order Online (Mobile)</span>
               </button>
 
               <button
@@ -477,6 +492,7 @@ export const AdminScreen: React.FC = () => {
           )}
           {activeTab === 'daily' && <DailyReportView />}
           {activeTab === 'transactions' && <TransactionHistory />}
+          {activeTab === 'online_orders' && <OnlineOrdersManager />}
           {activeTab === 'etrans' && <ETransReportView />}
           {activeTab === 'cash' && <CashFlowManagement />}
           {activeTab === 'shifts' && <ShiftReports />}

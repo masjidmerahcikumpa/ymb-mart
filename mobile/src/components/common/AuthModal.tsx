@@ -6,24 +6,21 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
 import {
   X,
-  Phone,
-  MessageCircle,
-  ShieldCheck,
   CheckCircle2,
-  Sparkles,
-  ArrowRight,
   User,
   KeyRound,
+  LogIn,
+  UserPlus,
+  AlertCircle,
 } from 'lucide-react-native';
 
 import { Colors, Spacing } from '@/constants/theme';
-import { useAuthStore, PRESET_USERS } from '@/stores/useAuthStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 interface AuthModalProps {
   visible: boolean;
@@ -32,88 +29,112 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSuccess }) => {
-  const loginWithPhone = useAuthStore((state) => state.loginWithPhone);
-  const loginAsPreset = useAuthStore((state) => state.loginAsPreset);
+  const login = useAuthStore((state) => state.login);
+  const register = useAuthStore((state) => state.register);
   const user = useAuthStore((state) => state.user);
 
-  const [step, setStep] = useState<'phone' | 'otp' | 'success'>('phone');
+  const [mode, setMode] = useState<'login' | 'register' | 'success'>('login');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [fullName, setFullName] = useState('');
-  const [otpCode, setOtpCode] = useState(['', '', '', '']);
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [resendTimer, setResendTimer] = useState(45);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string>('');
 
   useEffect(() => {
     if (visible) {
-      setStep('phone');
+      setMode('login');
       setPhoneNumber('');
       setFullName('');
-      setOtpCode(['', '', '', '']);
+      setPin('');
+      setConfirmPin('');
       setIsLoading(false);
-      setResendTimer(45);
+      setErrorMsg(null);
+      setSuccessMsg('');
     }
   }, [visible]);
 
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (step === 'otp' && resendTimer > 0) {
-      interval = setInterval(() => {
-        setResendTimer((prev) => prev - 1);
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [step, resendTimer]);
-
-  const handleSendOtp = () => {
-    const cleaned = phoneNumber.replace(/[^0-9]/g, '');
-    if (cleaned.length < 8) {
-      Alert.alert('Nomor Tidak Valid', 'Masukkan nomor WhatsApp aktif minimal 8-12 digit.');
-      return;
-    }
-
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setStep('otp');
-      setResendTimer(45);
-    }, 600);
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setErrorMsg(null);
+    setPin('');
+    setConfirmPin('');
   };
 
-  const handleVerifyOtp = async () => {
-    const code = otpCode.join('');
-    if (code.length < 4) {
-      Alert.alert('Kode OTP Belum Lengkap', 'Masukkan 4 digit kode OTP yang dikirim ke WhatsApp Anda.');
+  const handleLogin = async () => {
+    setErrorMsg(null);
+    const cleaned = phoneNumber.replace(/[^0-9]/g, '');
+    if (cleaned.length < 9) {
+      setErrorMsg('Masukkan nomor WhatsApp/HP yang valid (minimal 9 digit).');
+      return;
+    }
+    if (!/^[0-9]{4,6}$/.test(pin.trim())) {
+      setErrorMsg('PIN harus berupa 4 sampai 6 digit angka.');
       return;
     }
 
     setIsLoading(true);
-    setTimeout(async () => {
-      await loginWithPhone(phoneNumber, fullName);
-      setIsLoading(false);
-      setStep('success');
-
+    try {
+      const res = await login(phoneNumber, pin.trim());
+      if (!res.success) {
+        setErrorMsg(res.error || 'Gagal masuk. Periksa kembali nomor HP dan PIN.');
+        if (res.code === 'PIN_NOT_SET') {
+          // Keep phone number so user can immediately switch to Register tab
+        }
+        return;
+      }
+      setSuccessMsg(res.message || 'Selamat datang kembali di Baiturrahman Mart!');
+      setMode('success');
       setTimeout(() => {
         onSuccess?.();
         onClose();
-      }, 1400);
-    }, 700);
+      }, 1200);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSelectPreset = (key: keyof typeof PRESET_USERS) => {
-    const preset = PRESET_USERS[key];
-    setPhoneNumber(preset.phone);
-    setFullName(preset.name);
-    loginAsPreset(key);
-    setStep('success');
+  const handleRegister = async () => {
+    setErrorMsg(null);
+    if (fullName.trim().length < 2) {
+      setErrorMsg('Nama lengkap minimal 2 karakter.');
+      return;
+    }
+    const cleaned = phoneNumber.replace(/[^0-9]/g, '');
+    if (cleaned.length < 9) {
+      setErrorMsg('Masukkan nomor WhatsApp/HP yang valid (minimal 9 digit).');
+      return;
+    }
+    if (!/^[0-9]{4,6}$/.test(pin.trim())) {
+      setErrorMsg('Buat PIN berupa 4 sampai 6 digit angka.');
+      return;
+    }
+    if (pin.trim() !== confirmPin.trim()) {
+      setErrorMsg('Konfirmasi PIN tidak cocok.');
+      return;
+    }
 
-    setTimeout(() => {
-      onSuccess?.();
-      onClose();
-    }, 1200);
-  };
-
-  const handleFillQuickOtp = () => {
-    setOtpCode(['8', '8', '2', '9']);
+    setIsLoading(true);
+    try {
+      const res = await register({
+        name: fullName.trim(),
+        phone: phoneNumber,
+        pin: pin.trim(),
+      });
+      if (!res.success) {
+        setErrorMsg(res.error || 'Gagal mendaftar member baru.');
+        return;
+      }
+      setSuccessMsg(res.message || 'Pendaftaran member berhasil!');
+      setMode('success');
+      setTimeout(() => {
+        onSuccess?.();
+        onClose();
+      }, 1300);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -128,7 +149,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
               </View>
               <View>
                 <Text style={styles.title}>Member Baiturrahman</Text>
-                <Text style={styles.subtitle}>Akses Poin & Harga Khusus Jamaah</Text>
+                <Text style={styles.subtitle}>Sinkron Poin Kasir & Belanja Online</Text>
               </View>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
@@ -137,25 +158,89 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {step === 'phone' ? (
-              /* STEP 1: Phone & WhatsApp Input */
+            {mode === 'success' ? (
+              <View style={styles.successBox}>
+                <View style={styles.successIconCircle}>
+                  <CheckCircle2 size={42} color="#059669" />
+                </View>
+                <Text style={styles.successTitle}>Berhasil Masuk!</Text>
+                <Text style={styles.successDesc}>{successMsg}</Text>
+                <View style={styles.memberSummaryBox}>
+                  <Text style={styles.memberSummaryName}>{user.name}</Text>
+                  <Text style={styles.memberSummaryMeta}>
+                    {user.memberId} • {user.tier} • {user.points.toLocaleString('id-ID')} Poin
+                  </Text>
+                </View>
+              </View>
+            ) : (
               <View style={styles.body}>
-                <Text style={styles.sectionHeading}>Masuk dengan Nomor WhatsApp</Text>
+                {/* Mode Switcher Tabs */}
+                <View style={styles.tabRow}>
+                  <TouchableOpacity
+                    style={[styles.tabBtn, mode === 'login' && styles.tabBtnActive]}
+                    onPress={() => switchMode('login')}
+                    activeOpacity={0.8}
+                  >
+                    <LogIn size={15} color={mode === 'login' ? '#FFFFFF' : Colors.light.textSecondary} />
+                    <Text style={[styles.tabText, mode === 'login' && styles.tabTextActive]}>
+                      Masuk
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.tabBtn, mode === 'register' && styles.tabBtnActive]}
+                    onPress={() => switchMode('register')}
+                    activeOpacity={0.8}
+                  >
+                    <UserPlus size={15} color={mode === 'register' ? '#FFFFFF' : Colors.light.textSecondary} />
+                    <Text style={[styles.tabText, mode === 'register' && styles.tabTextActive]}>
+                      Daftar Member
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 <Text style={styles.sectionDesc}>
-                  Poin belanja di toko fisik kasir dan aplikasi akan otomatis terhubung ke akun Anda.
+                  {mode === 'login'
+                    ? 'Masuk dengan nomor HP & PIN yang sudah terdaftar untuk sinkronisasi poin dan alamat.'
+                    : 'Daftar member gratis. Jika nomor Anda sudah pernah didaftarkan kasir, poin otomatis tersambung.'}
                 </Text>
 
-                {/* Phone Input Box */}
+                {/* Error Banner */}
+                {errorMsg ? (
+                  <View style={styles.errorBox}>
+                    <AlertCircle size={16} color="#DC2626" />
+                    <Text style={styles.errorText}>{errorMsg}</Text>
+                  </View>
+                ) : null}
+
+                {/* Full Name (Register Only) */}
+                {mode === 'register' && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Nama Lengkap / Jamaah</Text>
+                    <View style={styles.textInputRow}>
+                      <User size={18} color="#94A3B8" />
+                      <TextInput
+                        style={styles.textInput}
+                        placeholder="Contoh: H. Ahmad Syarif"
+                        placeholderTextColor="#94A3B8"
+                        value={fullName}
+                        onChangeText={setFullName}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                {/* Phone Number */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Nomor WhatsApp</Text>
+                  <Text style={styles.inputLabel}>Nomor WhatsApp / HP</Text>
                   <View style={styles.phoneInputRow}>
                     <View style={styles.countryCodeBadge}>
-                      <Text style={{ fontSize: 16 }}>🇮🇩</Text>
+                      <Text style={{ fontSize: 15 }}>🇮🇩</Text>
                       <Text style={styles.countryCodeText}>+62</Text>
                     </View>
                     <TextInput
                       style={styles.phoneInput}
-                      placeholder="812-3456-7890"
+                      placeholder="081234567890"
                       placeholderTextColor="#94A3B8"
                       keyboardType="phone-pad"
                       value={phoneNumber}
@@ -164,154 +249,80 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
                   </View>
                 </View>
 
-                {/* Name Input Box (Optional) */}
+                {/* PIN */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Nama Jamaah / Panggilan (Opsional)</Text>
+                  <Text style={styles.inputLabel}>
+                    {mode === 'login' ? 'PIN (4–6 digit angka)' : 'Buat PIN (4–6 digit angka)'}
+                  </Text>
                   <View style={styles.textInputRow}>
-                    <User size={18} color="#94A3B8" />
+                    <KeyRound size={18} color="#94A3B8" />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="Contoh: Pak Haji Bambang"
+                      placeholder="••••••"
                       placeholderTextColor="#94A3B8"
-                      value={fullName}
-                      onChangeText={setFullName}
-                    />
-                  </View>
-                </View>
-
-                {/* Submit Send OTP Button */}
-                <TouchableOpacity
-                  style={[styles.primaryBtn, isLoading && styles.btnDisabled]}
-                  onPress={handleSendOtp}
-                  disabled={isLoading}
-                  activeOpacity={0.85}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <>
-                      <MessageCircle size={18} color="#FFFFFF" />
-                      <Text style={styles.primaryBtnText}>Kirim Kode OTP via WhatsApp</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-
-                {/* Quick Presets for Instant Demo */}
-                <View style={styles.presetSection}>
-                  <Text style={styles.presetTitle}>⚡ Masuk Instan (Demo Profil Member):</Text>
-                  <View style={styles.presetList}>
-                    {(Object.keys(PRESET_USERS) as Array<keyof typeof PRESET_USERS>).map((key) => {
-                      const item = PRESET_USERS[key];
-                      return (
-                        <TouchableOpacity
-                          key={key}
-                          style={styles.presetItem}
-                          onPress={() => handleSelectPreset(key)}
-                          activeOpacity={0.7}
-                        >
-                          <View style={styles.presetAvatar}>
-                            <Text style={{ fontSize: 16 }}>👤</Text>
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.presetName}>{item.name}</Text>
-                            <Text style={styles.presetMeta}>
-                              {item.tier} • {item.points.toLocaleString('id-ID')} Poin
-                            </Text>
-                          </View>
-                          <ArrowRight size={14} color={Colors.light.primary} />
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-              </View>
-            ) : step === 'otp' ? (
-              /* STEP 2: OTP Verification */
-              <View style={styles.body}>
-                <View style={styles.otpHeader}>
-                  <View style={styles.otpIconBadge}>
-                    <ShieldCheck size={28} color={Colors.light.primary} />
-                  </View>
-                  <Text style={styles.sectionHeading}>Masukkan 4 Digit Kode OTP</Text>
-                  <Text style={styles.sectionDesc}>
-                    Kode verifikasi telah dikirim ke WhatsApp <Text style={{ fontWeight: '700', color: Colors.light.text }}>+62 {phoneNumber || '812-xxxx'}</Text>
-                  </Text>
-                </View>
-
-                {/* OTP 4-Box Inputs */}
-                <View style={styles.otpBoxesRow}>
-                  {[0, 1, 2, 3].map((index) => (
-                    <TextInput
-                      key={index}
-                      style={[styles.otpBox, otpCode[index] ? styles.otpBoxFilled : null]}
                       keyboardType="number-pad"
-                      maxLength={1}
-                      value={otpCode[index]}
-                      onChangeText={(val) => {
-                        const next = [...otpCode];
-                        next[index] = val;
-                        setOtpCode(next);
-                      }}
+                      secureTextEntry
+                      maxLength={6}
+                      value={pin}
+                      onChangeText={setPin}
                     />
-                  ))}
+                  </View>
                 </View>
 
-                {/* Quick Auto-Fill Chip */}
-                <TouchableOpacity
-                  style={styles.quickFillChip}
-                  onPress={handleFillQuickOtp}
-                  activeOpacity={0.75}
-                >
-                  <Sparkles size={14} color="#B45309" />
-                  <Text style={styles.quickFillText}>Klik untuk Auto-Isi Kode: [ 8 8 2 9 ]</Text>
-                </TouchableOpacity>
+                {/* Confirm PIN (Register Only) */}
+                {mode === 'register' && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Konfirmasi PIN</Text>
+                    <View style={styles.textInputRow}>
+                      <KeyRound size={18} color="#94A3B8" />
+                      <TextInput
+                        style={styles.textInput}
+                        placeholder="Ulangi PIN"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="number-pad"
+                        secureTextEntry
+                        maxLength={6}
+                        value={confirmPin}
+                        onChangeText={setConfirmPin}
+                      />
+                    </View>
+                  </View>
+                )}
 
-                {/* Verify Button */}
+                {/* Submit Button */}
                 <TouchableOpacity
                   style={[styles.primaryBtn, isLoading && styles.btnDisabled]}
-                  onPress={handleVerifyOtp}
+                  onPress={mode === 'login' ? handleLogin : handleRegister}
                   disabled={isLoading}
                   activeOpacity={0.85}
                 >
                   {isLoading ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : mode === 'login' ? (
+                    <>
+                      <LogIn size={18} color="#FFFFFF" />
+                      <Text style={styles.primaryBtnText}>Masuk ke Akun Member</Text>
+                    </>
                   ) : (
                     <>
-                      <KeyRound size={18} color="#FFFFFF" />
-                      <Text style={styles.primaryBtnText}>Verifikasi & Masuk Akun</Text>
+                      <UserPlus size={18} color="#FFFFFF" />
+                      <Text style={styles.primaryBtnText}>Daftar & Masuk Sekarang</Text>
                     </>
                   )}
                 </TouchableOpacity>
 
-                {/* Resend OTP */}
-                <View style={styles.resendRow}>
-                  <Text style={styles.resendText}>Tidak menerima kode? </Text>
-                  {resendTimer > 0 ? (
-                    <Text style={styles.timerText}>Kirim ulang ({resendTimer}s)</Text>
-                  ) : (
-                    <TouchableOpacity onPress={handleSendOtp}>
-                      <Text style={styles.resendLink}>Kirim Ulang OTP</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-            ) : (
-              /* STEP 3: Success Screen */
-              <View style={styles.successBody}>
-                <View style={styles.successIconCircle}>
-                  <CheckCircle2 size={44} color="#059669" />
-                </View>
-                <Text style={styles.successTitle}>Berhasil Masuk!</Text>
-                <Text style={styles.successSub}>
-                  Ahlan wa Sahlan, <Text style={{ fontWeight: '800' }}>{user.name}</Text>
-                </Text>
-
-                <View style={styles.memberPill}>
-                  <Sparkles size={14} color="#735C00" />
-                  <Text style={styles.memberPillText}>
-                    {user.tier} • {user.points.toLocaleString('id-ID')} Poin Tersedia
+                {/* Helper Switch Link */}
+                <TouchableOpacity
+                  style={styles.switchLinkBtn}
+                  onPress={() => switchMode(mode === 'login' ? 'register' : 'login')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.switchLinkText}>
+                    {mode === 'login'
+                      ? 'Belum punya akun member? Daftar gratis di sini'
+                      : 'Sudah punya akun & PIN? Masuk di sini'}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
             )}
           </ScrollView>
@@ -324,28 +335,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(9, 13, 22, 0.7)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: Spacing.lg,
+    padding: Spacing.md,
   },
   card: {
     width: '100%',
-    maxWidth: 440,
-    maxHeight: '90%',
+    maxWidth: 420,
+    maxHeight: '88%',
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
-    padding: Spacing.lg,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 18,
-    elevation: 8,
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
@@ -358,13 +366,13 @@ const styles = StyleSheet.create({
   mosqueBadge: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    backgroundColor: Colors.light.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: Colors.light.text,
   },
@@ -382,39 +390,75 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingVertical: Spacing.sm,
+    padding: Spacing.lg,
   },
   body: {
-    paddingTop: Spacing.xs,
+    gap: 12,
   },
-  sectionHeading: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.light.text,
-    marginBottom: 4,
+  tabRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    padding: 4,
+    gap: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 9,
+  },
+  tabBtnActive: {
+    backgroundColor: Colors.light.primary,
+  },
+  tabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.textSecondary,
+  },
+  tabTextActive: {
+    color: '#FFFFFF',
   },
   sectionDesc: {
     fontSize: 12,
     color: Colors.light.textMuted,
-    lineHeight: 18,
-    marginBottom: Spacing.md,
+    lineHeight: 17,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    padding: 10,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B91C1C',
+    lineHeight: 17,
   },
   inputGroup: {
-    marginBottom: Spacing.md,
+    gap: 6,
   },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: Colors.light.text,
-    marginBottom: 6,
   },
   phoneInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
     backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
     overflow: 'hidden',
   },
   countryCodeBadge: {
@@ -422,7 +466,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingVertical: 11,
     backgroundColor: '#F1F5F9',
     borderRightWidth: 1,
     borderRightColor: '#E2E8F0',
@@ -434,8 +478,8 @@ const styles = StyleSheet.create({
   },
   phoneInput: {
     flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     fontSize: 14,
     color: Colors.light.text,
   },
@@ -443,16 +487,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
     backgroundColor: '#F8FAFC',
-    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
   },
   textInput: {
     flex: 1,
-    paddingVertical: 12,
-    fontSize: 13,
+    paddingVertical: 11,
+    fontSize: 14,
     color: Colors.light.text,
   },
   primaryBtn: {
@@ -462,136 +506,30 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: Colors.light.primary,
     paddingVertical: 13,
-    borderRadius: 14,
-    marginTop: Spacing.xs,
+    borderRadius: 12,
+    marginTop: 4,
   },
   btnDisabled: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
   primaryBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  presetSection: {
-    marginTop: Spacing.lg,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  presetTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.light.textMuted,
-    marginBottom: 8,
-  },
-  presetList: {
-    gap: 6,
-  },
-  presetItem: {
-    flexDirection: 'row',
+  switchLinkBtn: {
     alignItems: 'center',
+    paddingVertical: 6,
+  },
+  switchLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.primary,
+  },
+  successBox: {
+    alignItems: 'center',
+    paddingVertical: 20,
     gap: 10,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    padding: 10,
-  },
-  presetAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#ECFDF5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  presetName: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  presetMeta: {
-    fontSize: 10,
-    color: Colors.light.primary,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  otpHeader: {
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-  },
-  otpIconBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#ECFDF5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  otpBoxesRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 12,
-    marginVertical: Spacing.md,
-  },
-  otpBox: {
-    width: 54,
-    height: 58,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
-    textAlign: 'center',
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.light.text,
-  },
-  otpBoxFilled: {
-    borderColor: Colors.light.primary,
-    backgroundColor: '#FFFFFF',
-  },
-  quickFillChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 10,
-    paddingVertical: 8,
-    marginBottom: Spacing.md,
-  },
-  quickFillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#92400E',
-  },
-  resendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: Spacing.md,
-  },
-  resendText: {
-    fontSize: 12,
-    color: Colors.light.textMuted,
-  },
-  timerText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.textMuted,
-  },
-  resendLink: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.primary,
-  },
-  successBody: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
   },
   successIconCircle: {
     width: 72,
@@ -600,33 +538,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.md,
   },
   successTitle: {
     fontSize: 18,
     fontWeight: '800',
     color: Colors.light.text,
   },
-  successSub: {
+  successDesc: {
     fontSize: 13,
     color: Colors.light.textMuted,
-    marginTop: 4,
+    textAlign: 'center',
   },
-  memberPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEF9C3',
+  memberSummaryBox: {
+    marginTop: 6,
+    backgroundColor: '#FDF7F8',
     borderWidth: 1,
-    borderColor: '#FEF08A',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    marginTop: Spacing.md,
+    borderColor: '#FBCFE8',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
   },
-  memberPillText: {
-    fontSize: 12,
+  memberSummaryName: {
+    fontSize: 14,
     fontWeight: '800',
-    color: '#854D0E',
+    color: Colors.light.primary,
+  },
+  memberSummaryMeta: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+    marginTop: 2,
   },
 });

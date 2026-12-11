@@ -214,6 +214,8 @@ export interface CreateOrderPayload {
   customer_phone: string;
   fulfillment_type: 'delivery' | 'pickup';
   address_text: string;
+  delivery_lat?: number;
+  delivery_lng?: number;
   infaq_amount?: number;
   voucher_discount?: number;
   delivery_fee?: number;
@@ -228,9 +230,11 @@ export interface CreateOrderResponse {
   order_no?: string;
   order_id?: number;
   total_amount?: number;
+  distance_km?: number;
   expires_at?: string;
   message?: string;
   error?: string;
+  code?: string;
   out_of_stock_item?: string;
   available_online?: number;
 }
@@ -259,6 +263,8 @@ export async function createMobileOrder(payload: CreateOrderPayload): Promise<Cr
       return {
         success: false,
         error: data.error || `HTTP error ${res.status}`,
+        code: data.code,
+        distance_km: data.distance_km,
         out_of_stock_item: data.out_of_stock_item,
         available_online: data.available_online,
       };
@@ -393,7 +399,17 @@ export interface BackendOrder {
   customer_phone: string;
   fulfillment_type: 'delivery' | 'pickup';
   address_text: string;
-  status: 'pending_payment' | 'paid' | 'delivering' | 'completed' | 'cancelled';
+  delivery_lat?: number;
+  delivery_lng?: number;
+  status:
+    | 'pending_payment'
+    | 'awaiting_verification'
+    | 'paid'
+    | 'processing'
+    | 'ready'
+    | 'delivering'
+    | 'completed'
+    | 'cancelled';
   items_subtotal: number;
   delivery_fee: number;
   discount_amount: number;
@@ -462,6 +478,175 @@ export async function registerPushToken(
     return { success: res.ok, error: data.error };
   } catch (err: any) {
     return { success: false, error: err.message || 'Network error' };
+  }
+}
+
+export async function fetchStoreDeliveryConfig(): Promise<{
+  storeLat: number;
+  storeLng: number;
+  maxDeliveryKm: number;
+  qrisImageData: string;
+  qrisMerchantName: string;
+}> {
+  const fallback = {
+    storeLat: -6.4042,
+    storeLng: 106.8415,
+    maxDeliveryKm: 2,
+    qrisImageData: '',
+    qrisMerchantName: 'Baiturrahman Mart (ShopeePay QRIS)',
+  };
+  try {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/settings`, 6000);
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    const lat = parseFloat(data?.store_lat);
+    const lng = parseFloat(data?.store_lng);
+    const maxKm = parseFloat(data?.max_delivery_km);
+    return {
+      storeLat: Number.isFinite(lat) && lat !== 0 ? lat : fallback.storeLat,
+      storeLng: Number.isFinite(lng) && lng !== 0 ? lng : fallback.storeLng,
+      maxDeliveryKm: Number.isFinite(maxKm) && maxKm > 0 ? maxKm : fallback.maxDeliveryKm,
+      qrisImageData: typeof data?.qris_image_data === 'string' ? data.qris_image_data : '',
+      qrisMerchantName:
+        typeof data?.qris_merchant_name === 'string' && data.qris_merchant_name.trim()
+          ? data.qris_merchant_name.trim()
+          : fallback.qrisMerchantName,
+    };
+  } catch (err) {
+    console.warn('[API] fetchStoreDeliveryConfig fallback:', err);
+    return fallback;
+  }
+}
+
+export async function confirmMobileOrderTransfer(
+  orderNo: string
+): Promise<{ success: boolean; status?: string; message?: string; error?: string }> {
+  try {
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/api/mobile/orders/confirm-transfer`,
+      10000,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ order_no: orderNo }),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { success: false, error: data.error || `HTTP error ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal mengirim konfirmasi pembayaran' };
+  }
+}
+
+// ==========================================
+// Mobile Member Auth APIs (Real Backend)
+// ==========================================
+
+export interface MobileMemberDTO {
+  member_id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  points: number;
+  tier: 'REGULER' | 'SILVER' | 'VIP GOLD' | 'PLATINUM';
+  joined_date?: string;
+}
+
+export interface MobileAuthResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  code?: string;
+  member?: MobileMemberDTO;
+}
+
+export async function registerMobileMember(payload: {
+  name: string;
+  phone: string;
+  pin: string;
+  email?: string;
+}): Promise<MobileAuthResponse> {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/register`, 10000, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data.error || `Gagal mendaftar (${res.status})`,
+        code: data.code,
+      };
+    }
+    return data;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
+    };
+  }
+}
+
+export async function loginMobileMember(
+  phone: string,
+  pin: string
+): Promise<MobileAuthResponse> {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/login`, 10000, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ phone, pin }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data.error || `Gagal masuk (${res.status})`,
+        code: data.code,
+      };
+    }
+    return data;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
+    };
+  }
+}
+
+export async function fetchMobileMemberProfile(
+  memberId?: string,
+  phone?: string
+): Promise<MobileAuthResponse> {
+  try {
+    const params = new URLSearchParams();
+    if (memberId) params.append('member_id', memberId);
+    if (phone) params.append('phone', phone);
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/api/mobile/auth/profile?${params.toString()}`,
+      8000
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { success: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error' };
   }
 }
 

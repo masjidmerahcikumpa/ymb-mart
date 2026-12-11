@@ -456,6 +456,7 @@ func initDB() {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		member_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
 		phone TEXT DEFAULT '', email TEXT DEFAULT '',
+		pin_hash TEXT DEFAULT '',
 		points INTEGER DEFAULT 0, tier TEXT DEFAULT 'basic',
 		active INTEGER DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
@@ -592,6 +593,8 @@ func initDB() {
 		customer_phone TEXT NOT NULL,
 		fulfillment_type TEXT DEFAULT 'delivery',
 		address_text TEXT DEFAULT '',
+		delivery_lat REAL DEFAULT 0,
+		delivery_lng REAL DEFAULT 0,
 		status TEXT DEFAULT 'pending_payment',
 		items_subtotal INTEGER NOT NULL,
 		delivery_fee INTEGER DEFAULT 0,
@@ -611,6 +614,9 @@ func initDB() {
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		sync_status TEXT DEFAULT 'pending'
 	)`)
+	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0`)
+	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0`)
+	db.Exec(`ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS online_order_items (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -684,6 +690,11 @@ func initDB() {
 		"low_stock_threshold": "10",
 		"public_presensi_url": "https://ymb-mart.vercel.app",
 		"etrans_admin_fee":    "1500",
+		"store_lat":           "-6.4042",
+		"store_lng":           "106.8415",
+		"max_delivery_km":     "2",
+		"qris_image_data":     "",
+		"qris_merchant_name":  "Baiturrahman Mart (ShopeePay QRIS)",
 	}
 	for k, v := range settings {
 		db.Exec("INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)", k, v)

@@ -34,15 +34,30 @@ import {
   X,
   ShieldCheck,
   Clock,
+  Navigation,
+  AlertTriangle,
 } from 'lucide-react-native';
 
 import { useCartStore, CartItem, PlacedOrder } from '@/stores/useCartStore';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { AddressModal } from '@/components/common/AddressModal';
-import { createMobileOrder, payMobileOrder, cancelMobileOrder } from '@/services/api';
+import {
+  createMobileOrder,
+  confirmMobileOrderTransfer,
+  cancelMobileOrder,
+  fetchStoreDeliveryConfig,
+} from '@/services/api';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
+import {
+  calculateDistanceKm,
+  DEFAULT_STORE_DELIVERY_CONFIG,
+  formatDistanceKm,
+  getCurrentGPSPosition,
+  hasValidCoords,
+  StoreDeliveryConfig,
+} from '@/utils/location';
 
 export default function CartScreen() {
   const router = useRouter();
@@ -69,20 +84,100 @@ export default function CartScreen() {
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>('delivery');
   const [includeInfaq, setIncludeInfaq] = useState(true);
   const [voucherApplied, setVoucherApplied] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState<'qris' | 'va' | 'cod'>('qris');
+  const [paymentMethod, setPaymentMethod] = useState<'qris' | 'va' | 'cod'>('cod');
   const [showAddressModal, setShowAddressModal] = useState(false);
+  const [qrisImageData, setQrisImageData] = useState<string>('');
+  const [qrisMerchantName, setQrisMerchantName] = useState<string>('Baiturrahman Mart (ShopeePay QRIS)');
 
   // Address store
   const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
+  const updateAddressCoords = useAddressStore((state) => state.updateAddressCoords);
+
+  // Store GPS & max delivery radius config (fetched from /api/settings)
+  const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
+    DEFAULT_STORE_DELIVERY_CONFIG
+  );
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchStoreDeliveryConfig().then((cfg) => {
+      if (!mounted) return;
+      setStoreConfig({
+        storeLat: cfg.storeLat,
+        storeLng: cfg.storeLng,
+        maxDeliveryKm: cfg.maxDeliveryKm,
+      });
+      setQrisImageData(cfg.qrisImageData || '');
+      setQrisMerchantName(cfg.qrisMerchantName || 'Baiturrahman Mart (ShopeePay QRIS)');
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const hasAddressGps = hasValidCoords(
+    selectedAddress?.latitude,
+    selectedAddress?.longitude
+  );
+  const deliveryDistanceKm = useMemo(() => {
+    if (!hasAddressGps || !selectedAddress?.latitude || !selectedAddress?.longitude) {
+      return null;
+    }
+    return calculateDistanceKm(
+      storeConfig.storeLat,
+      storeConfig.storeLng,
+      selectedAddress.latitude,
+      selectedAddress.longitude
+    );
+  }, [hasAddressGps, selectedAddress?.latitude, selectedAddress?.longitude, storeConfig]);
+
+  const isOutOfDeliveryRange =
+    fulfillment === 'delivery' &&
+    deliveryDistanceKm !== null &&
+    deliveryDistanceKm > storeConfig.maxDeliveryKm;
+
+  const isDeliveryBlocked =
+    fulfillment === 'delivery' && (!hasAddressGps || isOutOfDeliveryRange);
+
+  // User authentication
+  const authUser = useAuthStore((state) => state.user);
+
+  const handleDetectCurrentGps = async () => {
+    if (!selectedAddress) return;
+    setIsDetectingGps(true);
+    try {
+      const pos = await getCurrentGPSPosition();
+      await updateAddressCoords(
+        selectedAddress.id,
+        pos.latitude,
+        pos.longitude,
+        authUser?.memberId
+      );
+      const dist = calculateDistanceKm(
+        storeConfig.storeLat,
+        storeConfig.storeLng,
+        pos.latitude,
+        pos.longitude
+      );
+      if (dist > storeConfig.maxDeliveryKm) {
+        Alert.alert(
+          'Di Luar Jangkauan Antar',
+          `Lokasi Anda berjarak ${formatDistanceKm(dist)} dari Baiturrahman Mart (maksimal ${storeConfig.maxDeliveryKm} km). Silakan pilih "Ambil di Toko".`
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Gagal Deteksi GPS', err?.message || 'Pastikan GPS dan izin lokasi aktif.');
+    } finally {
+      setIsDetectingGps(false);
+    }
+  };
 
   // Calculations
   const deliveryFee = fulfillment === 'delivery' ? (subtotal >= 30000 ? 0 : 8000) : 0;
   const voucherDiscount = voucherApplied ? Math.min(10000, subtotal) : 0;
   const infaqAmount = includeInfaq ? 1500 : 0;
   const grandTotal = Math.max(0, subtotal + deliveryFee - voucherDiscount + infaqAmount);
-
-  // User authentication
-  const authUser = useAuthStore((state) => state.user);
 
   // QRIS Modal & Payment State
   const [showQrisModal, setShowQrisModal] = useState(false);
@@ -111,6 +206,31 @@ export default function CartScreen() {
       return;
     }
 
+    if (fulfillment === 'delivery') {
+      if (!hasAddressGps) {
+        Alert.alert(
+          'Lokasi GPS Diperlukan',
+          'Silakan tekan tombol "Deteksi Lokasi GPS" pada kartu alamat agar kami dapat memastikan jarak pengantaran, atau pilih "Ambil di Toko".'
+        );
+        return;
+      }
+      if (isOutOfDeliveryRange && deliveryDistanceKm !== null) {
+        Alert.alert(
+          'Di Luar Jangkauan Antar',
+          `Alamat Anda berjarak ${formatDistanceKm(deliveryDistanceKm)} (maksimal ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart). Silakan pilih metode Ambil di Toko (Pickup).`
+        );
+        return;
+      }
+    }
+
+    if (paymentMethod === 'qris' && !qrisImageData) {
+      Alert.alert(
+        'QRIS Belum Tersedia',
+        'Gambar QRIS Merchant Toko belum diupload oleh Admin. Silakan pilih metode COD (Bayar di Tempat / di Toko) untuk melanjutkan.'
+      );
+      return;
+    }
+
     setIsSubmittingOrder(true);
     try {
       const payload = {
@@ -119,6 +239,8 @@ export default function CartScreen() {
         customer_phone: selectedAddress?.phone || authUser?.phone || '081234567890',
         fulfillment_type: fulfillment,
         address_text: `${selectedAddress?.label || 'Rumah'}: ${selectedAddress?.addressLine || 'Alamat Belum Diset'}`,
+        delivery_lat: fulfillment === 'delivery' ? selectedAddress?.latitude : undefined,
+        delivery_lng: fulfillment === 'delivery' ? selectedAddress?.longitude : undefined,
         infaq_amount: infaqAmount,
         voucher_discount: voucherDiscount,
         delivery_fee: deliveryFee,
@@ -141,6 +263,37 @@ export default function CartScreen() {
       }
 
       if (res.order_no) {
+        if (paymentMethod === 'cod') {
+          const now = new Date();
+          const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+          const dateStr = `Hari Ini, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+          const placedOrder: PlacedOrder = {
+            orderId: res.order_no,
+            items: [...cartList],
+            subtotal,
+            deliveryFee,
+            discount: voucherDiscount,
+            infaq: infaqAmount,
+            grandTotal,
+            fulfillment,
+            paymentMethod: 'cod',
+            recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
+            address: selectedAddress?.addressLine || '',
+            createdAt: `${timeStr} WIB`,
+            dateStr,
+            status: 'active',
+            driverName: 'Pak Joko (Kurir Kilat Masjid)',
+            driverPhone: '+628123456789',
+            etaMinutes: 15,
+          };
+          addOrder(placedOrder);
+          setLastOrder(placedOrder);
+          clearCart();
+          router.push(`/order/tracking?id=${res.order_no}` as any);
+          return;
+        }
+
         setActiveOrderNo(res.order_no);
         setCountdown(895); // Reset 15 mins timer
         setShowQrisModal(true);
@@ -157,9 +310,9 @@ export default function CartScreen() {
     setIsCheckingPayment(true);
 
     try {
-      const res = await payMobileOrder(activeOrderNo);
+      const res = await confirmMobileOrderTransfer(activeOrderNo);
       if (!res.success) {
-        Alert.alert('Verifikasi Gagal', res.error || 'Pembayaran belum terdeteksi. Silakan coba sesaat lagi.');
+        Alert.alert('Gagal Konfirmasi', res.error || 'Gagal mengirim konfirmasi pembayaran ke kasir.');
         setIsCheckingPayment(false);
         return;
       }
@@ -372,6 +525,81 @@ export default function CartScreen() {
                 </Text>
               </View>
             ) : null}
+
+            {/* GPS Distance & Radius Status */}
+            <View
+              style={[
+                styles.gpsBanner,
+                !hasAddressGps
+                  ? styles.gpsBannerWarn
+                  : isOutOfDeliveryRange
+                  ? styles.gpsBannerError
+                  : styles.gpsBannerOk,
+              ]}
+            >
+              <View style={styles.gpsBannerLeft}>
+                {!hasAddressGps || isOutOfDeliveryRange ? (
+                  <AlertTriangle
+                    size={15}
+                    color={isOutOfDeliveryRange ? '#DC2626' : '#D97706'}
+                  />
+                ) : (
+                  <CheckCircle2 size={15} color="#059669" />
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.gpsBannerTitle,
+                      !hasAddressGps
+                        ? { color: '#92400E' }
+                        : isOutOfDeliveryRange
+                        ? { color: '#991B1B' }
+                        : { color: '#065F46' },
+                    ]}
+                  >
+                    {!hasAddressGps
+                      ? 'Titik GPS belum terdeteksi'
+                      : isOutOfDeliveryRange && deliveryDistanceKm !== null
+                      ? `Di luar jangkauan (${formatDistanceKm(deliveryDistanceKm)} > maks ${storeConfig.maxDeliveryKm} km)`
+                      : `Jarak ${formatDistanceKm(deliveryDistanceKm || 0)} • Dalam jangkauan (maks ${storeConfig.maxDeliveryKm} km)`}
+                  </Text>
+                  {isOutOfDeliveryRange && (
+                    <Text style={styles.gpsBannerSub}>
+                      Pengantaran dibatasi maksimal {storeConfig.maxDeliveryKm} km. Silakan ganti ke Ambil di Toko.
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.gpsBannerActions}>
+                <TouchableOpacity
+                  style={styles.gpsRefreshBtn}
+                  onPress={handleDetectCurrentGps}
+                  disabled={isDetectingGps}
+                  activeOpacity={0.75}
+                >
+                  {isDetectingGps ? (
+                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                  ) : (
+                    <Navigation size={13} color={Colors.light.primary} />
+                  )}
+                  <Text style={styles.gpsRefreshText}>
+                    {isDetectingGps ? 'Mendeteksi...' : 'Deteksi GPS'}
+                  </Text>
+                </TouchableOpacity>
+
+                {isOutOfDeliveryRange && (
+                  <TouchableOpacity
+                    style={styles.switchPickupBtn}
+                    onPress={() => setFulfillment('pickup')}
+                    activeOpacity={0.8}
+                  >
+                    <Store size={13} color="#FFFFFF" />
+                    <Text style={styles.switchPickupText}>Ambil di Toko</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
           </View>
         )}
 
@@ -497,46 +725,55 @@ export default function CartScreen() {
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Pilih Metode Pembayaran</Text>
           <View style={styles.paymentOptions}>
-            {/* QRIS */}
+            {/* COD (Bayar di Tempat / di Toko) */}
+            <TouchableOpacity
+              style={[
+                styles.paymentOption,
+                paymentMethod === 'cod' && styles.paymentOptionActive,
+              ]}
+              onPress={() => setPaymentMethod('cod')}
+              activeOpacity={0.8}
+            >
+              <CreditCard size={18} color={paymentMethod === 'cod' ? Colors.light.primary : Colors.light.textMuted} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.paymentTitle}>
+                  {fulfillment === 'pickup' ? 'Bayar Tunai di Kasir Toko' : 'COD (Bayar di Tempat)'}
+                </Text>
+                <Text style={styles.paymentSub}>
+                  {fulfillment === 'pickup'
+                    ? 'Bayar tunai / QRIS langsung saat ambil barang di toko'
+                    : 'Bayar tunai langsung ke kurir saat pesanan tiba'}
+                </Text>
+              </View>
+              <View style={[styles.radio, paymentMethod === 'cod' && styles.radioActive]} />
+            </TouchableOpacity>
+
+            {/* QRIS Merchant Shopee */}
             <TouchableOpacity
               style={[
                 styles.paymentOption,
                 paymentMethod === 'qris' && styles.paymentOptionActive,
               ]}
-              onPress={() => {
-                setPaymentMethod('qris');
-                setShowQrisModal(true);
-              }}
+              onPress={() => setPaymentMethod('qris')}
               activeOpacity={0.8}
             >
               <QrCode size={18} color={paymentMethod === 'qris' ? Colors.light.primary : Colors.light.textMuted} />
               <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.paymentTitle}>QRIS Instan (Rekomendasi)</Text>
-                  <View style={styles.scanBadge}>
-                    <Text style={styles.scanBadgeText}>Buka Kode QR</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={styles.paymentTitle}>QRIS Merchant (ShopeePay)</Text>
+                  <View style={[styles.scanBadge, !qrisImageData && { backgroundColor: '#FEF3C7' }]}>
+                    <Text style={[styles.scanBadgeText, !qrisImageData && { color: '#B45309' }]}>
+                      {qrisImageData ? 'Siap Scan' : 'Belum Diupload'}
+                    </Text>
                   </View>
                 </View>
-                <Text style={styles.paymentSub}>BCA, Mandiri, GoPay, OVO, ShopeePay, Dana</Text>
+                <Text style={styles.paymentSub}>
+                  {qrisImageData
+                    ? 'ShopeePay, GoPay, OVO, Dana, BCA, Mandiri, BSI — diverifikasi kasir'
+                    : 'Admin toko belum mengupload gambar QRIS — gunakan COD sementara'}
+                </Text>
               </View>
               <View style={[styles.radio, paymentMethod === 'qris' && styles.radioActive]} />
-            </TouchableOpacity>
-
-            {/* Virtual Account */}
-            <TouchableOpacity
-              style={[
-                styles.paymentOption,
-                paymentMethod === 'va' && styles.paymentOptionActive,
-              ]}
-              onPress={() => setPaymentMethod('va')}
-              activeOpacity={0.8}
-            >
-              <CreditCard size={18} color={paymentMethod === 'va' ? Colors.light.primary : Colors.light.textMuted} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.paymentTitle}>Virtual Account Bank</Text>
-                <Text style={styles.paymentSub}>BSI Syariah, Mandiri, BRI, Permata</Text>
-              </View>
-              <View style={[styles.radio, paymentMethod === 'va' && styles.radioActive]} />
             </TouchableOpacity>
           </View>
         </View>
@@ -588,7 +825,10 @@ export default function CartScreen() {
         </View>
 
         <TouchableOpacity
-          style={[styles.payBtn, isSubmittingOrder && { opacity: 0.8 }]}
+          style={[
+            styles.payBtn,
+            (isSubmittingOrder || isDeliveryBlocked) && { opacity: 0.55 },
+          ]}
           onPress={handleCheckout}
           disabled={isSubmittingOrder}
           activeOpacity={0.85}
@@ -598,9 +838,17 @@ export default function CartScreen() {
               <ActivityIndicator size="small" color="#FFFFFF" />
               <Text style={styles.payBtnText}>Mengunci Stok...</Text>
             </View>
+          ) : isOutOfDeliveryRange ? (
+            <Text style={styles.payBtnText}>
+              Di Luar Radius ({storeConfig.maxDeliveryKm} km)
+            </Text>
+          ) : !hasAddressGps && fulfillment === 'delivery' ? (
+            <Text style={styles.payBtnText}>Aktifkan GPS Dahulu</Text>
           ) : (
             <>
-              <Text style={styles.payBtnText}>Bayar Sekarang (QRIS)</Text>
+              <Text style={styles.payBtnText}>
+                {paymentMethod === 'cod' ? 'Pesan Sekarang (COD)' : 'Bayar Sekarang (QRIS)'}
+              </Text>
               <ChevronRight size={18} color="#FFF" />
             </>
           )}
@@ -627,8 +875,8 @@ export default function CartScreen() {
                   </View>
                   <Text style={styles.qrisHeaderTitle}>Standar Pembayaran Nasional</Text>
                 </View>
-                <Text style={styles.merchantSubtitle}>BAITURRAHMAN MART (YMB)</Text>
-                <Text style={styles.nmidText}>NMID: ID1024358892110 • Sukmajaya, Depok</Text>
+                <Text style={styles.merchantSubtitle}>{qrisMerchantName}</Text>
+                <Text style={styles.nmidText}>Masjid Jami' Baiturrahman • Sukmajaya, Depok</Text>
               </View>
               <TouchableOpacity
                 style={styles.closeBtn}
@@ -652,30 +900,34 @@ export default function CartScreen() {
               </View>
             </View>
 
-            {/* QR Code Container */}
+            {/* QR Code Container (Real Uploaded Merchant QRIS) */}
             <View style={styles.qrCodeWrapper}>
-              <Image
-                source={{
-                  uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=00020101021226670016ID.CO.QRIS.WWW01189360099800000123450215ID10243588921100303UMI51440014ID.LINKAJA.WWW02152002150000000005204541153033605405${grandTotal}5802ID5917BAITURRAHMAN%20MART6005DEPOK61051641562070703A016304`,
-                }}
-                style={styles.qrImage}
-                resizeMode="contain"
-              />
-              <View style={styles.qrCenterBadge}>
-                <Text style={styles.qrCenterText}>QRIS</Text>
-              </View>
+              {qrisImageData ? (
+                <Image
+                  source={{ uri: qrisImageData }}
+                  style={styles.qrImage}
+                  resizeMode="contain"
+                />
+              ) : (
+                <View style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+                  <QrCode size={48} color="#94A3B8" />
+                  <Text style={{ fontSize: 12, color: '#64748B', textAlign: 'center', marginTop: 8 }}>
+                    QRIS Merchant belum diupload oleh Admin POS.
+                  </Text>
+                </View>
+              )}
             </View>
 
             {/* Supported Banks / Wallets Badges */}
             <Text style={styles.supportedText}>
-              BCA • Mandiri • BRI • BSI • GoPay • OVO • Dana • ShopeePay
+              Scan QRIS di atas dengan ShopeePay, GoPay, OVO, Dana, atau Mobile Banking sesuai total tagihan
             </Text>
 
-            {/* Security Guarantee Notice */}
+            {/* Verification Notice */}
             <View style={styles.securityNotice}>
               <ShieldCheck size={14} color="#059669" />
               <Text style={styles.securityNoticeText}>
-                Terverifikasi Otomatis (Standar ASPI / BI)
+                Diverifikasi langsung oleh Kasir melalui Shopee Merchant
               </Text>
             </View>
 
@@ -690,12 +942,12 @@ export default function CartScreen() {
                 {isCheckingPayment ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.confirmPaidText}>Memverifikasi Pembayaran...</Text>
+                    <Text style={styles.confirmPaidText}>Mengirim Konfirmasi ke Kasir...</Text>
                   </View>
                 ) : (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <CheckCircle2 size={16} color="#FFFFFF" />
-                    <Text style={styles.confirmPaidText}>Saya Sudah Bayar (Cek Otomatis)</Text>
+                    <Text style={styles.confirmPaidText}>Saya Sudah Bayar (Konfirmasi Kasir)</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -717,6 +969,7 @@ export default function CartScreen() {
       <AddressModal
         visible={showAddressModal}
         onClose={() => setShowAddressModal(false)}
+        storeConfig={storeConfig}
       />
     </SafeAreaView>
   );
@@ -1408,5 +1661,74 @@ const styles = StyleSheet.create({
     color: Colors.light.textMuted,
     fontSize: 12,
     fontWeight: '600',
+  },
+  gpsBanner: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+  },
+  gpsBannerOk: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  gpsBannerWarn: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  gpsBannerError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  gpsBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  gpsBannerTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  gpsBannerSub: {
+    fontSize: 11,
+    color: '#991B1B',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  gpsBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  gpsRefreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  gpsRefreshText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.light.primary,
+  },
+  switchPickupBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.primary,
+  },
+  switchPickupText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
