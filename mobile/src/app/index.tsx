@@ -17,7 +17,6 @@ import { SearchBar } from '@/components/common/SearchBar';
 import { LoyaltyRibbon } from '@/components/home/LoyaltyRibbon';
 import { PromoBanner } from '@/components/home/PromoBanner';
 import { CategoryGrid } from '@/components/home/CategoryGrid';
-import { FlashSaleSection } from '@/components/home/FlashSaleSection';
 import { ProductCard } from '@/components/product/ProductCard';
 import { FloatingCartBar } from '@/components/home/FloatingCartBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
@@ -28,13 +27,14 @@ import { useAuthStore } from '@/stores/useAuthStore';
 
 import { fetchCategories, fetchProducts } from '@/services/api';
 import { Category, Product } from '@/types/product';
-import { MOCK_CATEGORIES, MOCK_PRODUCTS } from '@/constants/mockData';
 import { Colors, Spacing } from '@/constants/theme';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const [categories, setCategories] = useState<Category[]>(MOCK_CATEGORIES);
-  const [products, setProducts] = useState<Product[]>(MOCK_PRODUCTS);
+  const [categories, setCategories] = useState<Category[]>([
+    { id: 'all', name: 'Semua', icon: '🛒' },
+  ]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | number>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -111,7 +111,11 @@ export default function HomeScreen() {
 
       {/* 1. Header (Alamat & Garansi 15-30 Menit) */}
       <Header
-        address={`${selectedAddress.label} - ${selectedAddress.addressLine.split(',')[0]}`}
+        address={
+          selectedAddress
+            ? `${selectedAddress.label} - ${selectedAddress.addressLine.split(',')[0]}`
+            : 'Atur Alamat Pengantaran (GPS)'
+        }
         onPressAddress={() => setShowAddressModal(true)}
         onPressNotification={() => Alert.alert('Notifikasi', 'Tidak ada notifikasi baru.')}
         onPressWishlist={() => Alert.alert('Favorit', 'Daftar produk favorit Anda.')}
@@ -145,12 +149,12 @@ export default function HomeScreen() {
           onPressRedeem={handleRedeemPoints}
         />
 
-        {/* Hero Promo Banner */}
-        <PromoBanner onPressClaim={() => Alert.alert('Promo', 'Kupon Gratis Ongkir Rp 10.000 berhasil diklaim!')} />
+        {/* Hero Banner */}
+        <PromoBanner onPressClaim={() => router.push('/explore' as any)} />
 
         {/* Categories Section */}
         <View style={styles.sectionTitleRow}>
-          <Text style={styles.sectionTitle}>Kategori Pilihan</Text>
+          <Text style={styles.sectionTitle}>Kategori Produk</Text>
         </View>
         <CategoryGrid
           categories={categories}
@@ -158,20 +162,37 @@ export default function HomeScreen() {
           onSelectCategory={(id) => setSelectedCategory(id)}
         />
 
-        {/* Flash Sale Section */}
-        <FlashSaleSection onPressViewAll={() => Alert.alert('Flash Sale', 'Semua promo flash sale aktif.')} />
-
-        {/* Products Grid */}
-        <View style={styles.productsGrid}>
-          {filteredProducts.map((product) => (
-            <View key={product.id} style={styles.gridItem}>
-              <ProductCard
-                product={product}
-                onPress={() => router.push(`/product/${product.id}` as any)}
-              />
-            </View>
-          ))}
+        {/* Products Section */}
+        <View style={styles.sectionTitleRow}>
+          <Text style={styles.sectionTitle}>Katalog Produk</Text>
         </View>
+
+        {isLoading ? (
+          <View style={styles.emptyBox}>
+            <ActivityIndicator size="small" color={Colors.light.primary} />
+            <Text style={styles.emptyText}>Memuat katalog produk...</Text>
+          </View>
+        ) : filteredProducts.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyTitle}>Belum Ada Produk</Text>
+            <Text style={styles.emptyText}>
+              {searchQuery.trim()
+                ? `Produk "${searchQuery}" tidak ditemukan.`
+                : 'Katalog produk masih kosong. Produk yang diinput di kasir POS akan otomatis tampil di sini.'}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.productsGrid}>
+            {filteredProducts.map((product) => (
+              <View key={product.id} style={styles.gridItem}>
+                <ProductCard
+                  product={product}
+                  onPress={() => router.push(`/product/${product.id}` as any)}
+                />
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* Space for bottom floating bar */}
         <View style={{ height: 100 }} />
@@ -229,5 +250,27 @@ const styles = StyleSheet.create({
   gridItem: {
     width: '50%',
     padding: 2,
+  },
+  emptyBox: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.sm,
+    padding: Spacing.xl,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.light.text,
+  },
+  emptyText: {
+    fontSize: 12,
+    color: Colors.light.textMuted,
+    textAlign: 'center',
+    lineHeight: 18,
   },
 });

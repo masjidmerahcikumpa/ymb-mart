@@ -24,7 +24,6 @@ import {
   Zap,
 } from 'lucide-react-native';
 
-import { MOCK_CATEGORIES, MOCK_PRODUCTS } from '@/constants/mockData';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore, CartItem } from '@/stores/useCartStore';
@@ -41,8 +40,8 @@ export default function ExploreScreen() {
   const [selectedCatId, setSelectedCatId] = useState<string | number>('all');
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc'>('default');
-  const [categories, setCategories] = useState<Category[]>(MOCK_CATEGORIES);
-  const [products, setProducts] = useState<Product[]>(MOCK_PRODUCTS);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
 
   React.useEffect(() => {
     let isMounted = true;
@@ -123,13 +122,13 @@ export default function ExploreScreen() {
     }
 
     return result;
-  }, [selectedCatId, onlyPromo, searchQuery, sortBy]);
+  }, [products, selectedCatId, onlyPromo, searchQuery, sortBy]);
 
   const activeCategoryName = useMemo(() => {
     if (selectedCatId === 'all') return 'Semua Kategori Produk';
-    const found = MOCK_CATEGORIES.find((c) => String(c.id) === String(selectedCatId));
+    const found = categories.find((c) => String(c.id) === String(selectedCatId));
     return found ? found.name : 'Produk';
-  }, [selectedCatId]);
+  }, [categories, selectedCatId]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>

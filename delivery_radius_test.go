@@ -259,11 +259,11 @@ func TestMobileCreateOrder_DeliveryRadiusValidation(t *testing.T) {
 	}
 }
 
-func TestMobileOrder_CODAndQRISVerificationFlow(t *testing.T) {
+func TestMobileOrder_QRISOnlyAndVerificationFlow(t *testing.T) {
 	mockDB, cleanup := setupDeliveryRadiusTestDB(t)
 	defer cleanup()
 
-	// 1. QRIS order -> awaiting_verification -> admin confirm payment -> stock deducted
+	// 1. QRIS order -> awaiting_verification -> admin confirm payment -> stock deducted -> delivering -> completed
 	rec, resp := postMobileOrder(t, MobileOrderReq{
 		CustomerName:    "Farhan",
 		CustomerPhone:   "081200001111",
@@ -297,7 +297,23 @@ func TestMobileOrder_CODAndQRISVerificationFlow(t *testing.T) {
 		t.Fatalf("expected stock=18, reserved=0 after QRIS confirm, got stock=%d reserved=%d", stock, reserved)
 	}
 
-	// 2. COD order -> starts processing -> delivering -> completed (deducts stock & settles payment_status)
+	rec, resp = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{
+		"order_no": qrisOrderNo,
+		"status":   "delivering",
+	})
+	if rec.Code != http.StatusOK || resp["status"] != "delivering" {
+		t.Fatalf("expected 200 delivering, got %d: %v", rec.Code, resp)
+	}
+
+	rec, resp = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{
+		"order_no": qrisOrderNo,
+		"status":   "completed",
+	})
+	if rec.Code != http.StatusOK || resp["status"] != "completed" {
+		t.Fatalf("expected 200 completed, got %d: %v", rec.Code, resp)
+	}
+
+	// 2. COD order must be rejected (HTTP 400 PAYMENT_METHOD_NOT_ALLOWED)
 	rec, resp = postMobileOrder(t, MobileOrderReq{
 		CustomerName:    "Hasan",
 		CustomerPhone:   "081200002222",
@@ -308,28 +324,7 @@ func TestMobileOrder_CODAndQRISVerificationFlow(t *testing.T) {
 		PaymentMethod:   "cod",
 		Items:           []MobileOrderItemReq{{ProductID: 1, Qty: 3}},
 	})
-	if rec.Code != http.StatusCreated || resp["status"] != "processing" || resp["payment_status"] != "cod_pending" {
-		t.Fatalf("expected 201 processing/cod_pending for COD, got %d: %v", rec.Code, resp)
-	}
-	codOrderNo := resp["order_no"].(string)
-
-	rec, resp = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{
-		"order_no": codOrderNo,
-		"status":   "delivering",
-	})
-	if rec.Code != http.StatusOK || resp["status"] != "delivering" {
-		t.Fatalf("expected 200 delivering, got %d: %v", rec.Code, resp)
-	}
-
-	rec, resp = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{
-		"order_no": codOrderNo,
-		"status":   "completed",
-	})
-	if rec.Code != http.StatusOK || resp["status"] != "completed" || resp["payment_status"] != "paid" {
-		t.Fatalf("expected 200 completed/paid for COD, got %d: %v", rec.Code, resp)
-	}
-	_ = mockDB.QueryRow("SELECT stock, reserved_stock FROM products WHERE id=1").Scan(&stock, &reserved)
-	if stock != 15 || reserved != 0 {
-		t.Fatalf("expected stock=15, reserved=0 after COD completed, got stock=%d reserved=%d", stock, reserved)
+	if rec.Code != http.StatusBadRequest || resp["code"] != "PAYMENT_METHOD_NOT_ALLOWED" {
+		t.Fatalf("expected 400 PAYMENT_METHOD_NOT_ALLOWED for COD, got %d: %v", rec.Code, resp)
 	}
 }

@@ -30,7 +30,6 @@ import {
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { Product } from '@/types/product';
-import { MOCK_PRODUCTS } from '@/constants/mockData';
 import { fetchProducts } from '@/services/api';
 import { useCartStore } from '@/stores/useCartStore';
 
@@ -48,7 +47,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
   const [flashlight, setFlashlight] = useState(false);
   const [manualCode, setManualCode] = useState('');
-  const [productsList, setProductsList] = useState<Product[]>(MOCK_PRODUCTS);
+  const [productsList, setProductsList] = useState<Product[]>([]);
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null);
   const [scanStatus, setScanStatus] = useState<'idle' | 'found' | 'not_found'>('idle');
   const [cameraActive, setCameraActive] = useState(false);

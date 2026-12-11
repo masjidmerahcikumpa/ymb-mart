@@ -367,7 +367,9 @@ export default function ProfileScreen() {
                 <View>
                   <Text style={styles.menuItemTitle}>Daftar Alamat Pengiriman</Text>
                   <Text style={styles.menuItemSub}>
-                    Alamat aktif: {selectedAddress.label} ({selectedAddress.recipientName})
+                    {selectedAddress
+                      ? `Alamat aktif: ${selectedAddress.label} (${selectedAddress.recipientName})`
+                      : 'Belum ada alamat tersimpan — ketuk untuk menambah'}
                   </Text>
                 </View>
               </View>

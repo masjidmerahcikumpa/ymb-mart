@@ -4990,13 +4990,16 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if paymentMethod == "" {
 		paymentMethod = "qris"
 	}
+	if paymentMethod != "qris" {
+		jsonResponse(w, map[string]string{
+			"error": "Metode pembayaran hanya menerima QRIS (pembayaran tunai/COD dinonaktifkan).",
+			"code":  "PAYMENT_METHOD_NOT_ALLOWED",
+		}, 400)
+		return
+	}
 
 	initialStatus := "pending_payment"
 	initialPaymentStatus := "unpaid"
-	if paymentMethod == "cod" {
-		initialStatus = "processing"
-		initialPaymentStatus = "cod_pending"
-	}
 
 	// Insert into online_orders
 	orderRes, err := sqlTx.Exec(`INSERT INTO online_orders (

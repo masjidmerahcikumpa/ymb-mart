@@ -83,8 +83,7 @@ export default function CartScreen() {
   // Screen states
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>('delivery');
   const [includeInfaq, setIncludeInfaq] = useState(true);
-  const [voucherApplied, setVoucherApplied] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState<'qris' | 'va' | 'cod'>('cod');
+  const paymentMethod = 'qris' as const;
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [qrisImageData, setQrisImageData] = useState<string>('');
   const [qrisMerchantName, setQrisMerchantName] = useState<string>('Baiturrahman Mart (ShopeePay QRIS)');
@@ -144,7 +143,10 @@ export default function CartScreen() {
   const authUser = useAuthStore((state) => state.user);
 
   const handleDetectCurrentGps = async () => {
-    if (!selectedAddress) return;
+    if (!selectedAddress) {
+      setShowAddressModal(true);
+      return;
+    }
     setIsDetectingGps(true);
     try {
       const pos = await getCurrentGPSPosition();
@@ -175,7 +177,7 @@ export default function CartScreen() {
 
   // Calculations
   const deliveryFee = fulfillment === 'delivery' ? (subtotal >= 30000 ? 0 : 8000) : 0;
-  const voucherDiscount = voucherApplied ? Math.min(10000, subtotal) : 0;
+  const voucherDiscount = 0;
   const infaqAmount = includeInfaq ? 1500 : 0;
   const grandTotal = Math.max(0, subtotal + deliveryFee - voucherDiscount + infaqAmount);
 
@@ -223,10 +225,10 @@ export default function CartScreen() {
       }
     }
 
-    if (paymentMethod === 'qris' && !qrisImageData) {
+    if (!qrisImageData) {
       Alert.alert(
         'QRIS Belum Tersedia',
-        'Gambar QRIS Merchant Toko belum diupload oleh Admin. Silakan pilih metode COD (Bayar di Tempat / di Toko) untuk melanjutkan.'
+        'Gambar QRIS Merchant Toko belum diupload oleh Admin. Silakan hubungi kasir/admin toko terlebih dahulu.'
       );
       return;
     }
@@ -263,36 +265,6 @@ export default function CartScreen() {
       }
 
       if (res.order_no) {
-        if (paymentMethod === 'cod') {
-          const now = new Date();
-          const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-          const dateStr = `Hari Ini, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
-          const placedOrder: PlacedOrder = {
-            orderId: res.order_no,
-            items: [...cartList],
-            subtotal,
-            deliveryFee,
-            discount: voucherDiscount,
-            infaq: infaqAmount,
-            grandTotal,
-            fulfillment,
-            paymentMethod: 'cod',
-            recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
-            address: selectedAddress?.addressLine || '',
-            createdAt: `${timeStr} WIB`,
-            dateStr,
-            status: 'active',
-            driverName: 'Pak Joko (Kurir Kilat Masjid)',
-            driverPhone: '+628123456789',
-            etaMinutes: 15,
-          };
-          addOrder(placedOrder);
-          setLastOrder(placedOrder);
-          clearCart();
-          router.push(`/order/tracking?id=${res.order_no}` as any);
-          return;
-        }
 
         setActiveOrderNo(res.order_no);
         setCountdown(895); // Reset 15 mins timer
@@ -503,28 +475,40 @@ export default function CartScreen() {
               <View style={styles.iconTag}>
                 <MapPin size={16} color={Colors.light.primary} />
                 <Text style={styles.addressTagText}>
-                  Alamat Pengantaran ({selectedAddress.label})
+                  {selectedAddress
+                    ? `Alamat Pengantaran (${selectedAddress.label})`
+                    : 'Alamat Pengantaran'}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => setShowAddressModal(true)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.changeAddressText}>Ubah</Text>
+                <Text style={styles.changeAddressText}>
+                  {selectedAddress ? 'Ubah' : '+ Tambah Alamat'}
+                </Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.recipientName}>
-              {selectedAddress.recipientName} • {selectedAddress.phone}
-            </Text>
-            <Text style={styles.addressLine}>{selectedAddress.addressLine}</Text>
-            {selectedAddress.benchmarkNote ? (
-              <View style={styles.benchmarkBox}>
-                <Text style={styles.benchmarkText}>
-                  📌 Patokan: {selectedAddress.benchmarkNote}
+            {selectedAddress ? (
+              <>
+                <Text style={styles.recipientName}>
+                  {selectedAddress.recipientName} • {selectedAddress.phone}
                 </Text>
-              </View>
-            ) : null}
+                <Text style={styles.addressLine}>{selectedAddress.addressLine}</Text>
+                {selectedAddress.benchmarkNote ? (
+                  <View style={styles.benchmarkBox}>
+                    <Text style={styles.benchmarkText}>
+                      📌 Patokan: {selectedAddress.benchmarkNote}
+                    </Text>
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.addressLine}>
+                Belum ada alamat pengantaran. Ketuk "+ Tambah Alamat" untuk memilih lokasi GPS Anda.
+              </Text>
+            )}
 
             {/* GPS Distance & Radius Status */}
             <View
@@ -673,30 +657,6 @@ export default function CartScreen() {
           </View>
         </View>
 
-        {/* Voucher Promo Section */}
-        <View style={styles.sectionCard}>
-          <TouchableOpacity
-            style={styles.voucherBox}
-            onPress={() => setVoucherApplied(!voucherApplied)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.voucherLeft}>
-              <Ticket size={18} color={Colors.light.secondary} />
-              <View>
-                <Text style={styles.voucherTitle}>
-                  {voucherApplied ? 'Kupon Aktif: BERKAHJUMAT' : 'Punya Kupon / Kode Promo?'}
-                </Text>
-                <Text style={styles.voucherSub}>
-                  {voucherApplied ? 'Hemat Potongan Rp 10.000' : 'Klaim diskon s/d Rp 20.000'}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.voucherToggleText}>
-              {voucherApplied ? 'Ganti' : 'Gunakan'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
         {/* Infaq / Sedekah Baiturrahman Checkbox */}
         <View style={styles.sectionCard}>
           <TouchableOpacity
@@ -721,43 +681,13 @@ export default function CartScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Payment Method Selector */}
+        {/* Payment Method (QRIS Only) */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Pilih Metode Pembayaran</Text>
+          <Text style={styles.sectionTitle}>Metode Pembayaran</Text>
           <View style={styles.paymentOptions}>
-            {/* COD (Bayar di Tempat / di Toko) */}
-            <TouchableOpacity
-              style={[
-                styles.paymentOption,
-                paymentMethod === 'cod' && styles.paymentOptionActive,
-              ]}
-              onPress={() => setPaymentMethod('cod')}
-              activeOpacity={0.8}
-            >
-              <CreditCard size={18} color={paymentMethod === 'cod' ? Colors.light.primary : Colors.light.textMuted} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.paymentTitle}>
-                  {fulfillment === 'pickup' ? 'Bayar Tunai di Kasir Toko' : 'COD (Bayar di Tempat)'}
-                </Text>
-                <Text style={styles.paymentSub}>
-                  {fulfillment === 'pickup'
-                    ? 'Bayar tunai / QRIS langsung saat ambil barang di toko'
-                    : 'Bayar tunai langsung ke kurir saat pesanan tiba'}
-                </Text>
-              </View>
-              <View style={[styles.radio, paymentMethod === 'cod' && styles.radioActive]} />
-            </TouchableOpacity>
-
             {/* QRIS Merchant Shopee */}
-            <TouchableOpacity
-              style={[
-                styles.paymentOption,
-                paymentMethod === 'qris' && styles.paymentOptionActive,
-              ]}
-              onPress={() => setPaymentMethod('qris')}
-              activeOpacity={0.8}
-            >
-              <QrCode size={18} color={paymentMethod === 'qris' ? Colors.light.primary : Colors.light.textMuted} />
+            <View style={[styles.paymentOption, styles.paymentOptionActive]}>
+              <QrCode size={18} color={Colors.light.primary} />
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <Text style={styles.paymentTitle}>QRIS Merchant (ShopeePay)</Text>
@@ -769,12 +699,12 @@ export default function CartScreen() {
                 </View>
                 <Text style={styles.paymentSub}>
                   {qrisImageData
-                    ? 'ShopeePay, GoPay, OVO, Dana, BCA, Mandiri, BSI — diverifikasi kasir'
-                    : 'Admin toko belum mengupload gambar QRIS — gunakan COD sementara'}
+                    ? 'Non-tunai via ShopeePay, GoPay, OVO, Dana, BCA, Mandiri, BSI — diverifikasi kasir'
+                    : 'Admin toko belum mengupload gambar QRIS di Pengaturan POS'}
                 </Text>
               </View>
-              <View style={[styles.radio, paymentMethod === 'qris' && styles.radioActive]} />
-            </TouchableOpacity>
+              <View style={[styles.radio, styles.radioActive]} />
+            </View>
           </View>
         </View>
 
@@ -791,7 +721,7 @@ export default function CartScreen() {
               {deliveryFee === 0 ? <Text style={{ color: '#059669', fontWeight: '700' }}>GRATIS</Text> : formatRupiah(deliveryFee)}
             </Text>
           </View>
-          {voucherApplied && (
+          {voucherDiscount > 0 && (
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Diskon Kupon Berkah</Text>
               <Text style={[styles.summaryValue, { color: Colors.light.danger, fontWeight: '700' }]}>
@@ -846,9 +776,7 @@ export default function CartScreen() {
             <Text style={styles.payBtnText}>Aktifkan GPS Dahulu</Text>
           ) : (
             <>
-              <Text style={styles.payBtnText}>
-                {paymentMethod === 'cod' ? 'Pesan Sekarang (COD)' : 'Bayar Sekarang (QRIS)'}
-              </Text>
+              <Text style={styles.payBtnText}>Bayar Sekarang (QRIS)</Text>
               <ChevronRight size={18} color="#FFF" />
             </>
           )}

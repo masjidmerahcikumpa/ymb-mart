@@ -12,12 +12,12 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({ onPressClaim }) => {
     <View style={styles.banner}>
       {/* Decorative Badge */}
       <View style={styles.tag}>
-        <Text style={styles.tagText}>🎉 Promo Berkah Baiturrahman Mart</Text>
+        <Text style={styles.tagText}>🕌 Baiturrahman Mart • Masjid Merah Cikumpa</Text>
       </View>
 
       {/* Main Text */}
-      <Text style={styles.headline}>Diskon s/d 40%{'\n'}Sembako & Dapur</Text>
-      <Text style={styles.subtitle}>Gratis Ongkir min. belanja Rp 30rb</Text>
+      <Text style={styles.headline}>Belanja Kebutuhan Harian{'\n'}Lebih Mudah & Amanah</Text>
+      <Text style={styles.subtitle}>Antar radius 2 km atau Ambil di Toko • Pembayaran QRIS</Text>
 
       {/* Bottom Row */}
       <View style={styles.bottomRow}>
@@ -26,14 +26,12 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({ onPressClaim }) => {
           onPress={onPressClaim}
           activeOpacity={0.85}
         >
-          <Text style={styles.claimText}>Klaim Kupon</Text>
+          <Text style={styles.claimText}>Lihat Katalog</Text>
           <Ticket size={14} color={Colors.light.secondary} />
         </TouchableOpacity>
 
         <View style={styles.dotsContainer}>
           <View style={[styles.dot, styles.activeDot]} />
-          <View style={styles.dot} />
-          <View style={styles.dot} />
         </View>
       </View>
     </View>

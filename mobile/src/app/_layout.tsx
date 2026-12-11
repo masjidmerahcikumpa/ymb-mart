@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Updates from 'expo-updates';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useAddressStore } from '@/stores/useAddressStore';
 
 try {
   SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -42,6 +43,7 @@ async function checkAndApplyOtaUpdate() {
 export default function RootLayout() {
   useEffect(() => {
     useAuthStore.getState().hydrateAuth().catch(() => {});
+    useAddressStore.getState().hydrateAddresses().catch(() => {});
     checkAndApplyOtaUpdate().catch(() => {});
     const timer = setTimeout(() => {
       try {

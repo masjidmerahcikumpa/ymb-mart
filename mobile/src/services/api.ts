@@ -1,5 +1,4 @@
 import { Category, Product } from '@/types/product';
-import { MOCK_CATEGORIES, MOCK_PRODUCTS } from '@/constants/mockData';
 
 // Configurable API URL. Defaults to live cloud backend, fallback to localhost.
 export const API_BASE_URL =
@@ -145,10 +144,10 @@ export async function fetchCategories(): Promise<Category[]> {
         icon: cat.icon || '📦',
       }));
     }
-    return MOCK_CATEGORIES;
+    return [];
   } catch (error) {
-    console.warn('[API] fetchCategories fallback to mock:', error);
-    return MOCK_CATEGORIES;
+    console.warn('[API] fetchCategories error:', error);
+    return [];
   }
 }
 
@@ -172,29 +171,22 @@ export async function fetchProducts(options?: {
     }
     const data: BackendProductRaw[] = await res.json();
     if (Array.isArray(data) && data.length > 0) {
-      const backendProducts = data.map(mapBackendProductToFrontend);
-      const existingIds = new Set(backendProducts.map((p) => p.id));
-      const remainingMocks = MOCK_PRODUCTS.filter((p) => !existingIds.has(p.id));
-      return [...backendProducts, ...remainingMocks];
+      return data.map(mapBackendProductToFrontend);
     }
-    return MOCK_PRODUCTS;
+    return [];
   } catch (error) {
-    console.warn('[API] fetchProducts fallback to mock:', error);
-    return MOCK_PRODUCTS;
+    console.warn('[API] fetchProducts error:', error);
+    return [];
   }
 }
 
 export async function fetchProductById(id: number): Promise<Product | null> {
   try {
     const all = await fetchProducts();
-    const found = all.find((p) => p.id === id);
-    if (found) return found;
-
-    const mockFound = MOCK_PRODUCTS.find((p) => p.id === id);
-    return mockFound || null;
+    return all.find((p) => p.id === id) || null;
   } catch (error) {
-    console.warn('[API] fetchProductById fallback to mock:', error);
-    return MOCK_PRODUCTS.find((p) => p.id === id) || null;
+    console.warn('[API] fetchProductById error:', error);
+    return null;
   }
 }
 

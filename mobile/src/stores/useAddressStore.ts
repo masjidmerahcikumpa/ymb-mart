@@ -1,9 +1,12 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchCustomerAddresses,
   saveCustomerAddress,
   deleteCustomerAddress,
 } from '@/services/api';
+
+const ADDRESS_STORAGE_KEY = 'ymb_mart_addresses_v1';
 
 export interface CustomerAddress {
   id: string;
@@ -17,36 +20,12 @@ export interface CustomerAddress {
   isPrimary?: boolean;
 }
 
-const DEFAULT_ADDRESSES: CustomerAddress[] = [
-  {
-    id: 'addr-1',
-    label: 'Rumah',
-    recipientName: 'Ahmad Dani',
-    phone: '0812-3456-7890',
-    addressLine: 'Jl. Cikumpa No. 12, RT 03 / RW 02, Sukmajaya, Depok',
-    benchmarkNote: 'Samping Musala Al-Ikhlas, rumah pagar hitam',
-    latitude: -6.4065,
-    longitude: 106.8430,
-    isPrimary: true,
-  },
-  {
-    id: 'addr-2',
-    label: 'Kantor',
-    recipientName: 'Ahmad Dani (Kantor)',
-    phone: '0812-3456-7890',
-    addressLine: 'Jl. Tole Iskandar No. 88, Ruko Graha Cikumpa Blok B3',
-    benchmarkNote: 'Lantai 2, seberang SPBU Pertamina',
-    latitude: -6.4021,
-    longitude: 106.8398,
-    isPrimary: false,
-  },
-];
-
 interface AddressState {
   addresses: CustomerAddress[];
   selectedId: string;
   isLoading: boolean;
-  getSelectedAddress: () => CustomerAddress;
+  hydrateAddresses: () => Promise<void>;
+  getSelectedAddress: () => CustomerAddress | null;
   selectAddress: (id: string) => void;
   loadAddresses: (phone: string, memberId?: string) => Promise<void>;
   addAddress: (addr: Omit<CustomerAddress, 'id'>, memberId?: string) => Promise<void>;
@@ -54,18 +33,46 @@ interface AddressState {
   deleteAddress: (id: string) => Promise<void>;
 }
 
+async function persistAddresses(addresses: CustomerAddress[], selectedId: string) {
+  try {
+    await AsyncStorage.setItem(
+      ADDRESS_STORAGE_KEY,
+      JSON.stringify({ addresses, selectedId })
+    );
+  } catch (e) {
+    console.warn('[AddressStore] persist error:', e);
+  }
+}
+
 export const useAddressStore = create<AddressState>((set, get) => ({
-  addresses: DEFAULT_ADDRESSES,
-  selectedId: 'addr-1',
+  addresses: [],
+  selectedId: '',
   isLoading: false,
+
+  hydrateAddresses: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ADDRESS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.addresses)) {
+        const list: CustomerAddress[] = parsed.addresses;
+        const selected = parsed.selectedId || list[0]?.id || '';
+        set({ addresses: list, selectedId: selected });
+      }
+    } catch (e) {
+      console.warn('[AddressStore] hydrateAddresses error:', e);
+    }
+  },
 
   getSelectedAddress: () => {
     const { addresses, selectedId } = get();
-    return addresses.find((a) => a.id === selectedId) || addresses[0] || DEFAULT_ADDRESSES[0];
+    if (addresses.length === 0) return null;
+    return addresses.find((a) => a.id === selectedId) || addresses[0] || null;
   },
 
   selectAddress: (id: string) => {
     set({ selectedId: id });
+    persistAddresses(get().addresses, id);
   },
 
   loadAddresses: async (phone: string, memberId?: string) => {
@@ -86,10 +93,12 @@ export const useAddressStore = create<AddressState>((set, get) => ({
           isPrimary: d.isPrimary || d.is_primary,
         }));
         const primary = mapped.find((a) => a.isPrimary) || mapped[0];
-        set({ addresses: mapped, selectedId: primary ? primary.id : mapped[0]?.id || '' });
+        const nextSelected = primary ? primary.id : mapped[0]?.id || '';
+        set({ addresses: mapped, selectedId: nextSelected });
+        persistAddresses(mapped, nextSelected);
       }
     } catch (e) {
-      console.warn('[AddressStore] loadAddresses fallback:', e);
+      console.warn('[AddressStore] loadAddresses error:', e);
     } finally {
       set({ isLoading: false });
     }
@@ -98,10 +107,9 @@ export const useAddressStore = create<AddressState>((set, get) => ({
   addAddress: async (newAddr, memberId) => {
     const tempId = `addr-${Date.now()}`;
     const entry: CustomerAddress = { ...newAddr, id: tempId };
-    set((state) => ({
-      addresses: [entry, ...state.addresses],
-      selectedId: tempId,
-    }));
+    const nextList = [entry, ...get().addresses];
+    set({ addresses: nextList, selectedId: tempId });
+    persistAddresses(nextList, tempId);
 
     try {
       const res = await saveCustomerAddress({
@@ -116,10 +124,11 @@ export const useAddressStore = create<AddressState>((set, get) => ({
         is_primary: !!newAddr.isPrimary,
       });
       if (res && res.success && res.id) {
-        set((state) => ({
-          addresses: state.addresses.map((a) => (a.id === tempId ? { ...a, id: res.id! } : a)),
-          selectedId: res.id!,
-        }));
+        const syncedList = get().addresses.map((a) =>
+          a.id === tempId ? { ...a, id: res.id! } : a
+        );
+        set({ addresses: syncedList, selectedId: res.id! });
+        persistAddresses(syncedList, res.id!);
       }
     } catch (e) {
       console.warn('[AddressStore] saveCustomerAddress error:', e);
@@ -127,12 +136,13 @@ export const useAddressStore = create<AddressState>((set, get) => ({
   },
 
   updateAddressCoords: async (id: string, latitude: number, longitude: number, memberId?: string) => {
-    set((state) => ({
-      addresses: state.addresses.map((a) =>
-        a.id === id ? { ...a, latitude, longitude } : a
-      ),
-    }));
-    const updated = get().addresses.find((a) => a.id === id);
+    const nextList = get().addresses.map((a) =>
+      a.id === id ? { ...a, latitude, longitude } : a
+    );
+    set({ addresses: nextList });
+    persistAddresses(nextList, get().selectedId);
+
+    const updated = nextList.find((a) => a.id === id);
     if (!updated) return;
     try {
       const numericId = parseInt(id.replace('addr-', ''), 10);
@@ -154,14 +164,10 @@ export const useAddressStore = create<AddressState>((set, get) => ({
   },
 
   deleteAddress: async (id: string) => {
-    set((state) => {
-      const remaining = state.addresses.filter((a) => a.id !== id);
-      const nextSelected = state.selectedId === id ? remaining[0]?.id || '' : state.selectedId;
-      return {
-        addresses: remaining,
-        selectedId: nextSelected,
-      };
-    });
+    const remaining = get().addresses.filter((a) => a.id !== id);
+    const nextSelected = get().selectedId === id ? remaining[0]?.id || '' : get().selectedId;
+    set({ addresses: remaining, selectedId: nextSelected });
+    persistAddresses(remaining, nextSelected);
 
     try {
       await deleteCustomerAddress(id);
