@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { X, Check, Banknote, QrCode, CreditCard, AlertCircle, Loader2 } from 'lucide-react'
 import { formatRupiah } from '@/utils/currency'
 import { broadcastShowQRIS, broadcastHideQRIS, broadcastNewTransaction } from '@/utils/customerDisplay'
@@ -26,6 +26,27 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const [customerName, setCustomerName] = useState<string>('')
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string>('')
+  const cashInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (isOpen) {
+      setCashInput('')
+      setCustomerName('')
+      setErrorMsg('')
+      setMethod('CASH')
+      setTimeout(() => {
+        cashInputRef.current?.focus()
+      }, 50)
+    }
+  }, [isOpen])
+
+  useEffect(() => {
+    if (isOpen && method === 'CASH') {
+      setTimeout(() => {
+        cashInputRef.current?.focus()
+      }, 30)
+    }
+  }, [isOpen, method])
 
   // Numeric cash paid calculation
   const amountPaid = useMemo(() => {
@@ -169,11 +190,27 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     Uang Diterima (Rp)
                   </label>
                   <input
+                    ref={cashInputRef}
                     type="text"
+                    inputMode="numeric"
+                    autoFocus
                     value={cashInput ? formatRupiah(parseInt(cashInput, 10)) : ''}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 10)
+                      setCashInput(digits)
+                      if (errorMsg) setErrorMsg('')
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && isCashSufficient && !isSubmitting) {
+                        e.preventDefault()
+                        handleProcessSubmit()
+                      } else if (e.key === 'Escape' && !isSubmitting) {
+                        e.preventDefault()
+                        onClose()
+                      }
+                    }}
                     placeholder="Rp 0"
-                    readOnly
-                    className="w-full text-xl font-black text-slate-900 px-4 py-2.5 rounded-xl border-2 border-slate-300 bg-slate-50 text-right focus:outline-none"
+                    className="w-full text-xl font-black text-slate-900 px-4 py-2.5 rounded-xl border-2 border-slate-300 bg-white text-right focus:outline-none focus:border-[#8b1538]"
                   />
                 </div>
 
