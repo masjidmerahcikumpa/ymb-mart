@@ -669,7 +669,149 @@ func pullMasterDataFromCloud() error {
 		}
 	}
 
+	// K. Pull Transactions & Items from Cloud (Multi-PC 2-way sync)
+	txCloudRows, err := cloudDB.Query(`SELECT tx_id, shift_id, total, discount, tax, grand_total, payment, amount_paid,
+		change_amount, COALESCE(customer_name, ''), member_id, COALESCE(cashier, ''), COALESCE(notes, ''),
+		COALESCE(status, 'completed'), created_at
+		FROM transactions ORDER BY id DESC LIMIT 500`)
+	if err == nil {
+		type cloudTx struct {
+			txID, payment, customerName, cashier, notes, status, createdAt string
+			total, discount, tax, grandTotal, amountPaid, changeAmount     int
+			shiftID                                                        sql.NullInt64
+			memberID                                                       sql.NullString
+		}
+		var pulledTxs []cloudTx
+		for txCloudRows.Next() {
+			var t cloudTx
+			if err := txCloudRows.Scan(&t.txID, &t.shiftID, &t.total, &t.discount, &t.tax, &t.grandTotal, &t.payment,
+				&t.amountPaid, &t.changeAmount, &t.customerName, &t.memberID, &t.cashier, &t.notes, &t.status, &t.createdAt); err == nil {
+				pulledTxs = append(pulledTxs, t)
+			}
+		}
+		txCloudRows.Close()
+
+		for _, t := range pulledTxs {
+			normCreatedAt := normalizeSyncTimestamp(t.createdAt)
+			var localID int
+			var localStatus, localSyncStatus string
+			checkErr := db.QueryRow("SELECT id, status, sync_status FROM transactions WHERE tx_id = ?", t.txID).Scan(&localID, &localStatus, &localSyncStatus)
+
+			if checkErr == sql.ErrNoRows {
+				var shVal interface{} = nil
+				if t.shiftID.Valid {
+					shVal = t.shiftID.Int64
+				}
+				var mVal interface{} = nil
+				if t.memberID.Valid && t.memberID.String != "" {
+					mVal = t.memberID.String
+				}
+				_, insErr := db.Exec(`INSERT INTO transactions (tx_id, shift_id, total, discount, tax, grand_total, payment, amount_paid,
+					change_amount, customer_name, member_id, cashier, notes, status, created_at, sync_status)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+					t.txID, shVal, t.total, t.discount, t.tax, t.grandTotal, t.payment, t.amountPaid,
+					t.changeAmount, t.customerName, mVal, t.cashier, t.notes, t.status, normCreatedAt)
+				if insErr == nil {
+					itRows, itErr := cloudDB.Query(`SELECT COALESCE(product_id, 0), name, qty, price, COALESCE(discount, 0), subtotal, COALESCE(notes, '')
+						FROM tx_items WHERE tx_id = ?`, t.txID)
+					if itErr == nil {
+						for itRows.Next() {
+							var pid, qty, price, disc, subtotal int
+							var name, itemNotes string
+							if itRows.Scan(&pid, &name, &qty, &price, &disc, &subtotal, &itemNotes) == nil {
+								db.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes)
+									VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+									t.txID, pid, name, qty, price, disc, subtotal, itemNotes)
+							}
+						}
+						itRows.Close()
+					}
+				}
+			} else if checkErr == nil && localSyncStatus != "pending" && localStatus != t.status {
+				db.Exec("UPDATE transactions SET status = ?, sync_status = 'synced' WHERE id = ?", t.status, localID)
+			}
+		}
+	}
+
+	// L. Pull Shifts from Cloud (matched by natural key cashier + opened_at to prevent multi-PC ID collisions)
+	shCloudRows, err := cloudDB.Query(`SELECT COALESCE(shift_name, ''), COALESCE(cashier, ''), COALESCE(opened_at, ''),
+		COALESCE(closed_at, ''), COALESCE(opening_cash, 0), COALESCE(closing_cash, 0), COALESCE(expected_cash, 0),
+		COALESCE(cash_sales, 0), COALESCE(cash_out, 0), COALESCE(cash_discrepancy, 0), COALESCE(total_sales, 0),
+		COALESCE(total_tx, 0), COALESCE(status, 'open')
+		FROM shifts ORDER BY id DESC LIMIT 200`)
+	if err == nil {
+		defer shCloudRows.Close()
+		for shCloudRows.Next() {
+			var shName, cashier, opAt, clAt, status string
+			var opCash, clCash, expCash, csSales, csOut, csDisc, totSales, totTx int
+			if err := shCloudRows.Scan(&shName, &cashier, &opAt, &clAt, &opCash, &clCash, &expCash,
+				&csSales, &csOut, &csDisc, &totSales, &totTx, &status); err == nil {
+				normOpAt := normalizeSyncTimestamp(opAt)
+				normClAt := ""
+				if clAt != "" {
+					normClAt = normalizeSyncTimestamp(clAt)
+				}
+				var closedVal interface{} = nil
+				if normClAt != "" {
+					closedVal = normClAt
+				}
+
+				var localID int
+				var localSyncStatus string
+				checkErr := db.QueryRow("SELECT id, sync_status FROM shifts WHERE cashier = ? AND (opened_at = ? OR opened_at = ?)",
+					cashier, normOpAt, opAt).Scan(&localID, &localSyncStatus)
+				if checkErr == sql.ErrNoRows {
+					db.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash,
+						expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+						shName, cashier, normOpAt, closedVal, opCash, clCash, expCash, csSales, csOut, csDisc, totSales, totTx, status)
+				} else if checkErr == nil && localSyncStatus != "pending" {
+					db.Exec(`UPDATE shifts SET closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_out=?,
+						cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
+						closedVal, clCash, expCash, csSales, csOut, csDisc, totSales, totTx, status, localID)
+				}
+			}
+		}
+	}
+
+	// M. Pull Cash Log from Cloud (matched by type + amount + description + created_at)
+	clCloudRows, err := cloudDB.Query(`SELECT COALESCE(shift_id, 0), COALESCE(type, ''), COALESCE(amount, 0),
+		COALESCE(description, ''), COALESCE(created_at, '')
+		FROM cash_log ORDER BY id DESC LIMIT 500`)
+	if err == nil {
+		defer clCloudRows.Close()
+		for clCloudRows.Next() {
+			var shiftID, amount int
+			var logType, desc, createdAt string
+			if err := clCloudRows.Scan(&shiftID, &logType, &amount, &desc, &createdAt); err == nil {
+				normCreatedAt := normalizeSyncTimestamp(createdAt)
+				var exists int
+				db.QueryRow(`SELECT COUNT(*) FROM cash_log WHERE type = ? AND amount = ? AND description = ? AND (created_at = ? OR created_at = ?)`,
+					logType, amount, desc, normCreatedAt, createdAt).Scan(&exists)
+				if exists == 0 {
+					db.Exec(`INSERT INTO cash_log (shift_id, type, amount, description, created_at, sync_status)
+						VALUES (?, ?, ?, ?, ?, 'synced')`,
+						shiftID, logType, amount, desc, normCreatedAt)
+				}
+			}
+		}
+	}
+
 	return nil
+}
+
+func normalizeSyncTimestamp(ts string) string {
+	ts = strings.TrimSpace(ts)
+	if ts == "" {
+		return ""
+	}
+	if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+		return parsed.In(wibLocation).Format("2006-01-02 15:04:05")
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+		return parsed.In(wibLocation).Format("2006-01-02 15:04:05")
+	}
+	return ts
 }
 
 type pendingShift struct {
@@ -809,18 +951,23 @@ func pushLocalTransactionsToCloud() error {
 		shiftRows.Close()
 	}
 
-	// Push Shifts
+	// Push Shifts (match by natural key cashier + opened_at to avoid multi-PC ID collision)
 	for _, s := range shifts {
 		var closedAtVal interface{} = nil
 		if s.clAt != "" {
 			closedAtVal = s.clAt
 		}
-		_, cErr := cloudDB.Exec(`INSERT INTO shifts (id, shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash, expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
-			ON CONFLICT(id) DO UPDATE SET closed_at=excluded.closed_at, closing_cash=excluded.closing_cash,
-			expected_cash=excluded.expected_cash, cash_sales=excluded.cash_sales, cash_out=excluded.cash_out,
-			cash_discrepancy=excluded.cash_discrepancy, total_sales=excluded.total_sales, total_tx=excluded.total_tx, status=excluded.status, sync_status='synced'`,
-			s.id, s.shName, s.cashier, s.opAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
+		var cloudShiftID int
+		var cErr error
+		if err := cloudDB.QueryRow("SELECT id FROM shifts WHERE cashier = ? AND opened_at = ?", s.cashier, s.opAt).Scan(&cloudShiftID); err == nil && cloudShiftID > 0 {
+			_, cErr = cloudDB.Exec(`UPDATE shifts SET shift_name=?, closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_out=?,
+				cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
+				s.shName, closedAtVal, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status, cloudShiftID)
+		} else {
+			_, cErr = cloudDB.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash, expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+				s.shName, s.cashier, s.opAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
+		}
 		if cErr == nil {
 			db.Exec("UPDATE shifts SET sync_status = 'synced' WHERE id = ?", s.id)
 		}
@@ -839,12 +986,17 @@ func pushLocalTransactionsToCloud() error {
 		cashRows.Close()
 	}
 
-	// Push Cash Logs
+	// Push Cash Logs (deduplicated by type + amount + description + created_at)
 	for _, c := range cashLogs {
-		_, cErr := cloudDB.Exec(`INSERT INTO cash_log (id, shift_id, type, amount, description, created_at, sync_status)
-			VALUES (?, ?, ?, ?, ?, ?, 'synced')
-			ON CONFLICT(id) DO UPDATE SET sync_status='synced'`,
-			c.id, c.shiftID, c.logType, c.amount, c.desc, c.createdAt)
+		var exists int
+		cloudDB.QueryRow("SELECT COUNT(*) FROM cash_log WHERE type = ? AND amount = ? AND description = ? AND created_at = ?",
+			c.logType, c.amount, c.desc, c.createdAt).Scan(&exists)
+		var cErr error
+		if exists == 0 {
+			_, cErr = cloudDB.Exec(`INSERT INTO cash_log (shift_id, type, amount, description, created_at, sync_status)
+				VALUES (?, ?, ?, ?, ?, 'synced')`,
+				c.shiftID, c.logType, c.amount, c.desc, c.createdAt)
+		}
 		if cErr == nil {
 			db.Exec("UPDATE cash_log SET sync_status = 'synced' WHERE id = ?", c.id)
 		}
@@ -892,20 +1044,24 @@ func pushLocalTransactionsToCloud() error {
 
 		_, cErr := cloudDB.Exec(`INSERT INTO transactions (tx_id, shift_id, total, discount, tax, grand_total, payment, amount_paid, change_amount, customer_name, member_id, cashier, notes, status, created_at, sync_status)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
-			ON CONFLICT(tx_id) DO UPDATE SET sync_status='synced'`,
+			ON CONFLICT(tx_id) DO UPDATE SET status=excluded.status, sync_status='synced'`,
 			t.txID, shVal, t.total, t.discount, t.tax, t.grandTotal, t.payment, t.amountPaid, t.changeAmount, t.customerName, mVal, t.cashier, t.notes, t.status, t.createdAt)
 		if cErr != nil {
 			fmt.Printf("[Sync] Error inserting transaction %s to cloud: %v\n", t.txID, cErr)
 			continue
 		}
 
-		for _, it := range t.items {
-			cloudDB.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				t.txID, it.pid, it.name, it.qty, it.price, it.disc, it.subtotal, it.itemNotes)
+		var existingItems int
+		cloudDB.QueryRow("SELECT COUNT(*) FROM tx_items WHERE tx_id = ?", t.txID).Scan(&existingItems)
+		if existingItems == 0 {
+			for _, it := range t.items {
+				cloudDB.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					t.txID, it.pid, it.name, it.qty, it.price, it.disc, it.subtotal, it.itemNotes)
 
-			if it.pid > 0 {
-				cloudDB.Exec("UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?", it.qty, it.pid)
+				if it.pid > 0 {
+					cloudDB.Exec("UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?", it.qty, it.pid)
+				}
 			}
 		}
 
