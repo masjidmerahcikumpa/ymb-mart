@@ -1,12 +1,16 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchCategories, fetchProducts } from '@/services/api';
 import { Category, Product } from '@/types/product';
+
+const CATALOG_CACHE_KEY = 'ymb_mart_catalog_cache_v1';
 
 interface CatalogState {
   categories: Category[];
   products: Product[];
   isLoading: boolean;
   hasLoaded: boolean;
+  hydrateCatalog: () => Promise<void>;
   loadCatalog: (force?: boolean) => Promise<void>;
 }
 
@@ -16,26 +20,56 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
   isLoading: false,
   hasLoaded: false,
 
-  loadCatalog: async (force = false) => {
-    const { hasLoaded, isLoading } = get();
-    if (isLoading) return;
-    if (hasLoaded && !force) return;
+  hydrateCatalog: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(CATALOG_CACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const cachedCats: Category[] = Array.isArray(parsed?.categories) ? parsed.categories : [];
+      const cachedProds: Product[] = Array.isArray(parsed?.products) ? parsed.products : [];
+      if (cachedCats.length > 0 || cachedProds.length > 0) {
+        set({
+          categories: cachedCats,
+          products: cachedProds,
+          hasLoaded: true,
+        });
+      }
+    } catch (err) {
+      console.warn('[CatalogStore] hydrateCatalog error:', err);
+    }
+  },
 
-    set({ isLoading: !hasLoaded });
+  loadCatalog: async (force = false) => {
+    const { hasLoaded, isLoading, products } = get();
+    if (isLoading) return;
+    if (hasLoaded && !force && products.length > 0) return;
+
+    set({ isLoading: products.length === 0 });
     try {
       const [cats, prods] = await Promise.all([
         fetchCategories(),
         fetchProducts(),
       ]);
+
+      const nextCats = cats.length > 0 ? cats : get().categories;
+      const nextProds = prods.length > 0 ? prods : get().products;
+
       set({
-        categories: cats,
-        products: prods,
-        hasLoaded: true,
+        categories: nextCats,
+        products: nextProds,
+        hasLoaded: nextProds.length > 0 || nextCats.length > 0,
         isLoading: false,
       });
+
+      if (nextCats.length > 0 || nextProds.length > 0) {
+        AsyncStorage.setItem(
+          CATALOG_CACHE_KEY,
+          JSON.stringify({ categories: nextCats, products: nextProds })
+        ).catch(() => {});
+      }
     } catch (err) {
       console.warn('[CatalogStore] loadCatalog error:', err);
-      set({ isLoading: false, hasLoaded: true });
+      set({ isLoading: false });
     }
   },
 }));

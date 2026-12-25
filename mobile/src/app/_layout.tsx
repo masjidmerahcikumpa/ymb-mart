@@ -44,7 +44,12 @@ export default function RootLayout() {
   useEffect(() => {
     useAuthStore.getState().hydrateAuth().catch(() => {});
     useAddressStore.getState().hydrateAddresses().catch(() => {});
-    useCatalogStore.getState().loadCatalog().catch(() => {});
+    useCatalogStore
+      .getState()
+      .hydrateCatalog()
+      .finally(() => {
+        useCatalogStore.getState().loadCatalog(true).catch(() => {});
+      });
     checkAndApplyOtaUpdate().catch(() => {});
     const timer = setTimeout(() => {
       try {

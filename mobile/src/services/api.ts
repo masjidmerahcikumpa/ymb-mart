@@ -7,7 +7,7 @@ export const API_BASE_URL =
 export const PAYMENT_CLIENT_SECRET =
   process.env.EXPO_PUBLIC_PAYMENT_SECRET || 'ymb-mart-secret-webhook-key-2026';
 
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 20000;
 
 interface BackendProductRaw {
   id: number;
@@ -97,53 +97,61 @@ async function fetchWithTimeout(
 }
 
 export async function fetchCategories(): Promise<Category[]> {
-  try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/categories`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: Failed to fetch categories`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/categories`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: Failed to fetch categories`);
+      }
+      const data: BackendCategoryRaw[] = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data.map((cat) => ({
+          id: cat.name.toLowerCase(),
+          name: cat.name,
+          icon: cat.icon || '📦',
+        }));
+      }
+      return [];
+    } catch (error) {
+      if (attempt === 0) continue;
+      console.warn('[API] fetchCategories error:', error);
+      return [];
     }
-    const data: BackendCategoryRaw[] = await res.json();
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((cat) => ({
-        id: cat.name.toLowerCase(),
-        name: cat.name,
-        icon: cat.icon || '📦',
-      }));
-    }
-    return [];
-  } catch (error) {
-    console.warn('[API] fetchCategories error:', error);
-    return [];
   }
+  return [];
 }
 
 export async function fetchProducts(options?: {
   category?: string;
   search?: string;
 }): Promise<Product[]> {
-  try {
-    const params = new URLSearchParams();
-    if (options?.category && options.category !== 'Semua' && options.category !== 'all') {
-      params.append('category', options.category);
-    }
-    if (options?.search) {
-      params.append('search', options.search);
-    }
-
-    const query = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/products${query}`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: Failed to fetch products`);
-    }
-    const data: BackendProductRaw[] = await res.json();
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map(mapBackendProductToFrontend);
-    }
-    return [];
-  } catch (error) {
-    console.warn('[API] fetchProducts error:', error);
-    return [];
+  const params = new URLSearchParams();
+  if (options?.category && options.category !== 'Semua' && options.category !== 'all') {
+    params.append('category', options.category);
   }
+  if (options?.search) {
+    params.append('search', options.search);
+  }
+  const query = params.toString() ? `?${params.toString()}` : '';
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE_URL}/api/products${query}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: Failed to fetch products`);
+      }
+      const data: BackendProductRaw[] = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data.map(mapBackendProductToFrontend);
+      }
+      return [];
+    } catch (error) {
+      if (attempt === 0) continue;
+      console.warn('[API] fetchProducts error:', error);
+      return [];
+    }
+  }
+  return [];
 }
 
 export async function fetchProductById(id: number): Promise<Product | null> {
@@ -534,7 +542,7 @@ export async function registerMobileMember(payload: {
   email?: string;
 }): Promise<MobileAuthResponse> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/register`, 10000, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/register`, 20000, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -554,7 +562,10 @@ export async function registerMobileMember(payload: {
   } catch (err: any) {
     return {
       success: false,
-      error: err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
+      error:
+        err?.name === 'AbortError'
+          ? 'Koneksi ke server melebihi batas waktu. Silakan coba lagi.'
+          : err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
     };
   }
 }
@@ -564,7 +575,7 @@ export async function loginMobileMember(
   pin: string
 ): Promise<MobileAuthResponse> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/login`, 10000, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/login`, 20000, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -584,7 +595,10 @@ export async function loginMobileMember(
   } catch (err: any) {
     return {
       success: false,
-      error: err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
+      error:
+        err?.name === 'AbortError'
+          ? 'Koneksi ke server melebihi batas waktu. Silakan coba tekan Masuk sekali lagi.'
+          : err?.message || 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
     };
   }
 }
@@ -599,7 +613,7 @@ export async function fetchMobileMemberProfile(
     if (phone) params.append('phone', phone);
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/api/mobile/auth/profile?${params.toString()}`,
-      8000
+      15000
     );
     const data = await res.json();
     if (!res.ok) {

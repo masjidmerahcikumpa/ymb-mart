@@ -139,7 +139,7 @@ export const ProductManagement: React.FC = () => {
     reader.onload = () => {
       const img = new Image()
       img.onload = () => {
-        const maxDim = 480
+        const maxDim = 320
         let { width, height } = img
         if (width > maxDim || height > maxDim) {
           if (width >= height) {
@@ -158,7 +158,7 @@ export const ProductManagement: React.FC = () => {
           ctx.fillStyle = '#FFFFFF'
           ctx.fillRect(0, 0, width, height)
           ctx.drawImage(img, 0, 0, width, height)
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.68)
           setFormData((prev) => ({ ...prev, image_url: dataUrl }))
         }
       }
@@ -575,7 +575,7 @@ export const ProductManagement: React.FC = () => {
                       )}
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Otomatis dikompres (maks. 480px JPEG) agar ringan di HP & sinkron ke cloud.
+                      Otomatis dikompres (maks. 320px JPEG) agar super ringan di HP & sinkron ke cloud.
                     </p>
                   </div>
                 </div>

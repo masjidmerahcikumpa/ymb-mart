@@ -350,7 +350,11 @@ func initDB() {
 	isVercel := os.Getenv("VERCEL") == "1"
 
 	if isVercel && tursoURL != "" && tursoToken != "" {
-		connStr := fmt.Sprintf("%s?authToken=%s", tursoURL, tursoToken)
+		httpTursoURL := strings.TrimSpace(tursoURL)
+		if strings.HasPrefix(httpTursoURL, "libsql://") {
+			httpTursoURL = "https://" + strings.TrimPrefix(httpTursoURL, "libsql://")
+		}
+		connStr := fmt.Sprintf("%s?authToken=%s", httpTursoURL, strings.TrimSpace(tursoToken))
 		var err error
 		db, err = sql.Open("libsql", connStr)
 		if err != nil {
@@ -358,7 +362,13 @@ func initDB() {
 			db = nil
 		} else {
 			db.SetMaxOpenConns(10)
-			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless: %s)\n", tursoURL)
+			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless HTTPS: %s)\n", httpTursoURL)
+			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v4 is already applied
+			var migrated int
+			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 4").Scan(&migrated); qErr == nil && migrated > 0 {
+				fmt.Printf("[POS] Schema v4 already applied on Turso; skipping cold-start migrations\n")
+				return
+			}
 			go func() {
 				db.Exec("UPDATE transactions SET sync_status = 'synced' WHERE sync_status != 'synced'")
 				db.Exec("UPDATE shifts SET sync_status = 'synced' WHERE sync_status != 'synced'")
@@ -705,6 +715,7 @@ func initDB() {
 	db.Exec("UPDATE settings SET value='0' WHERE key='ppn_rate'")
 	db.Exec("UPDATE settings SET value='https://ymb-mart.vercel.app' WHERE key='public_presensi_url' AND (value='' OR value LIKE '%localhost%' OR value LIKE '%127.0.0.1%')")
 	db.Exec("UPDATE settings SET value='Baiturrahman Mart' WHERE key='store_name' AND (value='YMB Mart' OR value='Masjid Jami'' Baiturrahman')")
+	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (4,'v2.2.7','image_url_pin_hash_gps')")
 
 	// Start background cleaner for expired reservations
 	go startExpiredOrderReleaser()
