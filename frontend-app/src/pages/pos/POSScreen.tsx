@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Search,
@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Zap,
   LogOut,
+  Smartphone,
+  X,
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -29,6 +31,8 @@ import {
   fetchCurrentShift,
   submitCheckout,
   logoutUser,
+  fetchOnlineOrders,
+  type OnlineOrder,
 } from '@/services/api'
 import { showConfirmAlert } from '@/utils/alert'
 import { playBeep } from '@/utils/audio'
@@ -43,6 +47,7 @@ import { HoldCartModal } from '@/components/pos/HoldCartModal'
 import { MemberModal } from '@/components/pos/MemberModal'
 import { ShiftModal } from '@/components/pos/ShiftModal'
 import { ETransModal } from '@/components/pos/ETransModal'
+import { OnlineOrdersManager } from '@/components/admin/OnlineOrdersManager'
 
 export const POSScreen: React.FC = () => {
   const navigate = useNavigate()
@@ -56,6 +61,8 @@ export const POSScreen: React.FC = () => {
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isETransOpen, setIsETransOpen] = useState(false)
+  const [isOnlineOrdersOpen, setIsOnlineOrdersOpen] = useState(false)
+  const prevOnlineOrderNosRef = useRef<Set<string> | null>(null)
 
   const handleLogout = async () => {
     if (currentShift) {
@@ -137,6 +144,44 @@ export const POSScreen: React.FC = () => {
     queryKey: ['pos-products'],
     queryFn: () => fetchProducts(false),
   })
+
+  const { data: onlineOrders = [] } = useQuery<OnlineOrder[]>({
+    queryKey: ['admin-online-orders'],
+    queryFn: fetchOnlineOrders,
+    refetchInterval: 15000,
+  })
+
+  const activeOnlineOrders = onlineOrders.filter(
+    (o) => o.status !== 'completed' && o.status !== 'cancelled'
+  )
+  const verifyOnlineCount = onlineOrders.filter(
+    (o) =>
+      o.status === 'awaiting_verification' ||
+      (o.status === 'pending_payment' && o.payment_status !== 'paid')
+  ).length
+
+  useEffect(() => {
+    const currentNos = new Set(activeOnlineOrders.map((o) => o.order_no))
+    if (prevOnlineOrderNosRef.current === null) {
+      prevOnlineOrderNosRef.current = currentNos
+      return
+    }
+    let hasNew = false
+    for (const no of currentNos) {
+      if (!prevOnlineOrderNosRef.current.has(no)) {
+        hasNew = true
+        break
+      }
+    }
+    prevOnlineOrderNosRef.current = currentNos
+    if (hasNew) {
+      playBeep(true)
+      setToastMsg({
+        type: 'success',
+        text: 'Pesanan Online (Mobile) baru masuk! Klik tombol Order Online untuk memproses.',
+      })
+    }
+  }, [activeOnlineOrders])
 
   const { data: categories = [] } = useQuery({
     queryKey: ['pos-categories'],
@@ -435,6 +480,28 @@ export const POSScreen: React.FC = () => {
             </span>
           </div>
 
+          {/* Online Orders (Mobile) Button with live badge */}
+          <button
+            type="button"
+            onClick={() => setIsOnlineOrdersOpen(true)}
+            className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-extrabold transition-colors shadow-xs cursor-pointer ${
+              verifyOnlineCount > 0
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-white animate-pulse'
+                : activeOnlineOrders.length > 0
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+            title="Lihat & Proses Pesanan Online dari Aplikasi Mobile"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Order Online</span>
+            {activeOnlineOrders.length > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black leading-tight">
+                {activeOnlineOrders.length}
+              </span>
+            )}
+          </button>
+
           {/* E-Trans PPOB Button */}
           <button
             type="button"
@@ -640,6 +707,35 @@ export const POSScreen: React.FC = () => {
         onClose={() => setIsETransOpen(false)}
         onAddETrans={handleAddETransToCart}
       />
+
+      {/* Online Orders (Mobile) Modal for Kasir */}
+      {isOnlineOrdersOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-50 rounded-2xl w-full max-w-4xl max-h-[88vh] shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+            <div className="px-5 py-3.5 bg-[#8b1538] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Smartphone className="w-5 h-5" />
+                <div>
+                  <h3 className="font-bold text-sm">Pesanan Online (Aplikasi Mobile)</h3>
+                  <p className="text-[11px] text-rose-100">
+                    Konfirmasi QRIS Shopee, siapkan barang, & update status antar langsung dari kasir
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOnlineOrdersOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">
+              <OnlineOrdersManager />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 8. Shift Management Modal */}
       {shiftModalMode && (

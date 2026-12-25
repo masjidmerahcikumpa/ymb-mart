@@ -604,8 +604,8 @@ func pullMasterDataFromCloud() error {
 							itemRows.Close()
 						}
 
-						// If order is paid or processing, broadcast to store cashier immediately!
-						if st == "paid" || st == "processing" {
+						// Broadcast new incoming online order to store cashier immediately!
+						if st == "paid" || st == "processing" || st == "awaiting_verification" || st == "pending_payment" {
 							wsBroadcast(WSMessage{
 								Type: "ONLINE_ORDER_PAID",
 								Data: map[string]interface{}{
