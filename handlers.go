@@ -4374,10 +4374,11 @@ func handleGetSyncStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := GetSyncStatus()
+	isVercel := os.Getenv("VERCEL") == "1"
 	jsonResponse(w, map[string]interface{}{
 		"status":               status.Mode,
-		"is_online":            status.IsOnline,
-		"cloud_connected":      status.IsOnline || cloudDB != nil,
+		"is_online":            isVercel || status.IsOnline,
+		"cloud_connected":      isVercel || status.IsOnline,
 		"last_sync":            status.LastSync,
 		"pending_count":        status.PendingCount,
 		"is_syncing":           status.IsSyncing,
@@ -4397,8 +4398,15 @@ func handleTriggerSync(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]interface{}{"status": "ok", "message": "Database Turso Cloud aktif langsung"}, 200)
 		return
 	}
-	go DoSync()
-	jsonResponse(w, map[string]interface{}{"status": "ok", "message": "Sinkronisasi berhasil dipicu"}, 200)
+	if err := DoSync(); err != nil {
+		jsonResponse(w, map[string]interface{}{
+			"status":  "error",
+			"error":   err.Error(),
+			"message": "Sinkronisasi gagal: " + err.Error(),
+		}, 503)
+		return
+	}
+	jsonResponse(w, map[string]interface{}{"status": "ok", "message": "Sinkronisasi cloud Turso selesai!"}, 200)
 }
 
 // === PRESENSI KASIR (QR SCAN SMARTPHONE) ===

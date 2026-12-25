@@ -70,8 +70,13 @@ func InitSyncEngine(tursoURL, tursoToken string) {
 		return
 	}
 
+	httpTursoURL := strings.TrimSpace(tursoURL)
+	if strings.HasPrefix(httpTursoURL, "libsql://") {
+		httpTursoURL = "https://" + strings.TrimPrefix(httpTursoURL, "libsql://")
+	}
+
 	cloudTargetPort = "443"
-	cleanURL := tursoURL
+	cleanURL := httpTursoURL
 	if idx := strings.Index(cleanURL, "://"); idx != -1 {
 		cleanURL = cleanURL[idx+3:]
 	}
@@ -88,7 +93,7 @@ func InitSyncEngine(tursoURL, tursoToken string) {
 		cloudTargetHost = cleanURL
 	}
 
-	connStr := fmt.Sprintf("%s?authToken=%s", tursoURL, tursoToken)
+	connStr := fmt.Sprintf("%s?authToken=%s", httpTursoURL, strings.TrimSpace(tursoToken))
 	var err error
 	cloudDB, err = sql.Open("libsql", connStr)
 	if err != nil {
@@ -98,7 +103,7 @@ func InitSyncEngine(tursoURL, tursoToken string) {
 	cloudDB.SetMaxOpenConns(5)
 	cloudDB.SetMaxIdleConns(2)
 
-	fmt.Printf("[Sync] Sync Engine initialized with Turso Cloud (target: %s:%s)\n", cloudTargetHost, cloudTargetPort)
+	fmt.Printf("[Sync] Sync Engine initialized with Turso Cloud HTTPS (target: %s:%s)\n", cloudTargetHost, cloudTargetPort)
 
 	// Start background sync worker
 	go syncWorker()
@@ -220,7 +225,7 @@ func checkAPIConnectivity() (bool, error) {
 			port = "443"
 		}
 		targetAddr := net.JoinHostPort(cloudTargetHost, port)
-		conn, err := net.DialTimeout("tcp", targetAddr, 1500*time.Millisecond)
+		conn, err := net.DialTimeout("tcp", targetAddr, 5*time.Second)
 		if err != nil {
 			return false, fmt.Errorf("cloud host unreachable (%s): %w", targetAddr, err)
 		}
@@ -228,7 +233,7 @@ func checkAPIConnectivity() (bool, error) {
 	}
 
 	// 2. Verified API health check via Turso database ping (verifies TLS handshake, auth token, and database engine)
-	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	if err := cloudDB.PingContext(ctx); err != nil {

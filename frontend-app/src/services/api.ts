@@ -406,6 +406,11 @@ export async function fetchSyncStatus(): Promise<{
   pending_count: number
   last_sync: string
   cloud_connected: boolean
+  is_online?: boolean
+  is_syncing?: boolean
+  last_error?: string
+  consecutive_failures?: number
+  next_retry_in_sec?: number
 }> {
   return request('/api/sync/status')
 }

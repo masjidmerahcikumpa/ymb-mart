@@ -100,12 +100,17 @@ export const SystemSettings: React.FC = () => {
 
   const triggerSyncMutation = useMutation({
     mutationFn: triggerSync,
-    onSuccess: () => {
+    onSuccess: (res) => {
       refetchSync()
-      showToast('Proses sinkronisasi cloud Turso berhasil dipicu!')
+      queryClient.invalidateQueries({ queryKey: ['admin-products'] })
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      queryClient.invalidateQueries({ queryKey: ['categories'] })
+      showToast(res?.message || 'Sinkronisasi cloud Turso selesai!')
     },
     onError: (err: Error) => {
-      showToast(`Gagal memicu sinkronisasi: ${err.message}`, 'error')
+      refetchSync()
+      showToast(`Gagal sinkronisasi: ${err.message}`, 'error')
     },
   })
 
@@ -321,8 +326,13 @@ export const SystemSettings: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Antrean data tertunda: <span className="font-bold text-slate-700">{syncStatus?.pending_count || 0} entri</span> • Sinkronisasi terakhir: {syncStatus?.last_sync || 'Baru saja'}
+              Antrean data tertunda: <span className="font-bold text-slate-700">{syncStatus?.pending_count || 0} entri</span> • Sinkronisasi terakhir: {syncStatus?.last_sync || '-'}
             </p>
+            {syncStatus?.last_error && (
+              <div className="mt-2 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-medium break-all">
+                Error terakhir: {syncStatus.last_error}
+              </div>
+            )}
           </div>
         </div>
 
