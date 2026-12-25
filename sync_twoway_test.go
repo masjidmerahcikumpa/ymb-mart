@@ -118,4 +118,20 @@ func TestTwoWaySync_MultiPCTransactionsShiftsCashLog(t *testing.T) {
 			t.Fatalf("%s: expected 2 cash_log entries, got %d", label, cashLogCount)
 		}
 	}
+
+	// 5. Simulate Turso RFC3339 timestamp formatting + closing shift on PC1 -> must NOT leave phantom open shift
+	_, _ = cloud.Exec(`UPDATE shifts SET opened_at = '2026-12-25T08:00:00Z' WHERE cashier = 'kasir1'`)
+	db = pc1
+	if err := pullMasterDataFromCloud(); err != nil {
+		t.Fatalf("pc1 pull rfc3339: %v", err)
+	}
+	_, _ = pc1.Exec(`UPDATE shifts SET status = 'closed', closed_at = '2026-12-25 16:00:00', sync_status = 'pending' WHERE cashier = 'kasir1'`)
+	if err := pushLocalTransactionsToCloud(); err != nil {
+		t.Fatalf("pc1 push close: %v", err)
+	}
+	var openKasir1Cloud int
+	_ = cloud.QueryRow("SELECT COUNT(*) FROM shifts WHERE cashier = 'kasir1' AND status = 'open'").Scan(&openKasir1Cloud)
+	if openKasir1Cloud != 0 {
+		t.Fatalf("expected 0 open shifts for kasir1 in cloud after close, got %d", openKasir1Cloud)
+	}
 }

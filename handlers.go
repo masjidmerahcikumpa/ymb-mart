@@ -844,8 +844,9 @@ func handleOpenShift(w http.ResponseWriter, r *http.Request) {
 	if req.Cashier == "" {
 		req.Cashier = "admin"
 	}
-	res, err := db.Exec("INSERT INTO shifts (shift_name,cashier,opening_cash,status) VALUES (?,?,?,?)",
-		req.ShiftName, req.Cashier, req.OpeningCash, "open")
+	openedAt := now()
+	res, err := db.Exec("INSERT INTO shifts (shift_name,cashier,opened_at,opening_cash,status,sync_status) VALUES (?,?,?,?,?,?)",
+		req.ShiftName, req.Cashier, openedAt, req.OpeningCash, "open", "pending")
 	if err != nil {
 		logError("handleOpenShift", err)
 		jsonResponse(w, map[string]string{"error": "Gagal buka shift"}, 500)
@@ -948,12 +949,12 @@ func handleGetCurrentShift(w http.ResponseWriter, r *http.Request) {
 	_, sess := getSessionInfo(r)
 	var s Shift
 	var err error
-	if sess != nil && sess.username != "" && sess.role != "admin" {
+	if sess != nil && sess.username != "" {
 		err = db.QueryRow(`SELECT s.id,s.shift_name,s.cashier,COALESCE(u.display_name,s.cashier),s.opened_at,s.closed_at,s.opening_cash,s.closing_cash,s.expected_cash,s.cash_sales,s.cash_out,s.cash_discrepancy,s.total_sales,s.total_tx,s.status FROM shifts s LEFT JOIN users u ON s.cashier=u.username WHERE s.status='open' AND s.cashier=? ORDER BY s.id DESC LIMIT 1`, sess.username).
 			Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
 	} else {
-		err = db.QueryRow(`SELECT s.id,s.shift_name,s.cashier,COALESCE(u.display_name,s.cashier),s.opened_at,s.closed_at,s.opening_cash,s.closing_cash,s.expected_cash,s.cash_sales,s.cash_out,s.cash_discrepancy,s.total_sales,s.total_tx,s.status FROM shifts s LEFT JOIN users u ON s.cashier=u.username WHERE s.status='open' ORDER BY s.id DESC LIMIT 1`).
-			Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
+		jsonResponse(w, nil, 200)
+		return
 	}
 	if err != nil {
 		jsonResponse(w, nil, 200)

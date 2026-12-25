@@ -758,8 +758,9 @@ func pullMasterDataFromCloud() error {
 
 				var localID int
 				var localSyncStatus string
-				checkErr := db.QueryRow("SELECT id, sync_status FROM shifts WHERE cashier = ? AND (opened_at = ? OR opened_at = ?)",
-					cashier, normOpAt, opAt).Scan(&localID, &localSyncStatus)
+				checkErr := db.QueryRow(`SELECT id, sync_status FROM shifts
+					WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
+					cashier, normOpAt).Scan(&localID, &localSyncStatus)
 				if checkErr == sql.ErrNoRows {
 					db.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash,
 						expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
@@ -805,12 +806,11 @@ func normalizeSyncTimestamp(ts string) string {
 	if ts == "" {
 		return ""
 	}
-	if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
-		return parsed.In(wibLocation).Format("2006-01-02 15:04:05")
+	// Strip RFC3339 T/Z wrappers without altering the stored wall-clock time (prevents +7h double-shift)
+	if len(ts) >= 19 && ts[10] == 'T' {
+		ts = ts[:10] + " " + ts[11:19]
 	}
-	if parsed, err := time.Parse(time.RFC3339Nano, ts); err == nil {
-		return parsed.In(wibLocation).Format("2006-01-02 15:04:05")
-	}
+	ts = strings.TrimSuffix(ts, "Z")
 	return ts
 }
 
@@ -951,22 +951,25 @@ func pushLocalTransactionsToCloud() error {
 		shiftRows.Close()
 	}
 
-	// Push Shifts (match by natural key cashier + opened_at to avoid multi-PC ID collision)
+	// Push Shifts (match by normalized cashier + opened_at to avoid duplicates and multi-PC ID collision)
 	for _, s := range shifts {
+		normOpAt := normalizeSyncTimestamp(s.opAt)
 		var closedAtVal interface{} = nil
 		if s.clAt != "" {
-			closedAtVal = s.clAt
+			closedAtVal = normalizeSyncTimestamp(s.clAt)
 		}
 		var cloudShiftID int
 		var cErr error
-		if err := cloudDB.QueryRow("SELECT id FROM shifts WHERE cashier = ? AND opened_at = ?", s.cashier, s.opAt).Scan(&cloudShiftID); err == nil && cloudShiftID > 0 {
+		if err := cloudDB.QueryRow(`SELECT id FROM shifts
+			WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
+			s.cashier, normOpAt).Scan(&cloudShiftID); err == nil && cloudShiftID > 0 {
 			_, cErr = cloudDB.Exec(`UPDATE shifts SET shift_name=?, closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_out=?,
 				cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
 				s.shName, closedAtVal, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status, cloudShiftID)
 		} else {
 			_, cErr = cloudDB.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash, expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-				s.shName, s.cashier, s.opAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
+				s.shName, s.cashier, normOpAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
 		}
 		if cErr == nil {
 			db.Exec("UPDATE shifts SET sync_status = 'synced' WHERE id = ?", s.id)
