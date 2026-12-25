@@ -44,6 +44,7 @@ func TestVendorAssetsServing(t *testing.T) {
 }
 
 func TestNoCDNInLegacyHTML(t *testing.T) {
+	t.Setenv("POS_UI", "legacy")
 	router := setupRouter()
 
 	pages := []string{"/kasir", "/admin", "/dashboard"}
@@ -70,6 +71,22 @@ func TestNoCDNInLegacyHTML(t *testing.T) {
 
 		if !strings.Contains(body, "/vendor/") {
 			t.Fatalf("[%s] Expected /vendor/ asset link in page, not found", page)
+		}
+	}
+}
+
+func TestModernSPADefaultServing(t *testing.T) {
+	router := setupRouter()
+	for _, page := range []string{"/", "/admin", "/kasir"} {
+		req := httptest.NewRequest("GET", page, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != 200 {
+			t.Fatalf("[%s] Expected HTTP 200, got %d", page, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), `<div id="root">`) {
+			t.Fatalf("[%s] Expected modern React SPA root div, got legacy page", page)
 		}
 	}
 }

@@ -499,7 +499,7 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/favicon.svg", staticDistFile("favicon.svg", "image/svg+xml"))
 	mux.HandleFunc("/icons.svg", staticDistFile("icons.svg", "image/svg+xml"))
 
-	useModernUI := os.Getenv("USE_MODERN_UI") == "true" || os.Getenv("POS_UI") == "v2"
+	useModernUI := os.Getenv("USE_MODERN_UI") != "false" && os.Getenv("POS_UI") != "legacy"
 
 	if useModernUI {
 		// SPA Main Routes (Modern React V2)
