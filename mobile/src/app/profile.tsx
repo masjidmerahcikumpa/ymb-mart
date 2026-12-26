@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,31 +6,30 @@ import {
   TouchableOpacity,
   StyleSheet,
   StatusBar,
-  Alert,
   Modal,
-  Image,
+  TextInput,
+  ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import Constants from 'expo-constants';
 import {
   ArrowLeft,
   QrCode,
   Sparkles,
-  Award,
-  Gift,
-  Coins,
   ChevronRight,
   MapPin,
   Receipt,
-  HeartHandshake,
   HelpCircle,
   ShieldCheck,
-  CheckCircle2,
   X,
   Copy,
   LogOut,
-  LogIn,
   UserCheck,
+  KeyRound,
+  Edit2,
 } from 'lucide-react-native';
 
 import { Colors, Spacing } from '@/constants/theme';
@@ -38,10 +37,11 @@ import { formatRupiah } from '@/utils/currency';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 import { AddressModal } from '@/components/common/AddressModal';
 import { AuthModal } from '@/components/common/AuthModal';
+import { LocalQRCode, LocalBarcode } from '@/components/common/LocalQRCode';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { showAppAlert } from '@/stores/useAlertStore';
-import { fetchStoreDeliveryConfig } from '@/services/api';
-import { Linking } from 'react-native';
+import { fetchStoreDeliveryConfig, changeMobilePin } from '@/services/api';
+import { DEFAULT_STORE_DELIVERY_CONFIG, StoreDeliveryConfig } from '@/utils/location';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 export default function ProfileScreen() {
@@ -50,16 +50,48 @@ export default function ProfileScreen() {
   const user = useAuthStore((state) => state.user);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const logout = useAuthStore((state) => state.logout);
-  const deductPoints = useAuthStore((state) => state.deductPoints);
+  const refreshProfile = useAuthStore((state) => state.refreshProfile);
+  const saveProfile = useAuthStore((state) => state.saveProfile);
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [showChangePinModal, setShowChangePinModal] = useState(false);
   const [storePhone, setStorePhone] = useState('');
+  const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
+    DEFAULT_STORE_DELIVERY_CONFIG
+  );
+
+  // Edit Profile form state
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  // Change PIN form state
+  const [oldPin, setOldPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [isChangingPin, setIsChangingPin] = useState(false);
+
+  const appVersion = Constants.expoConfig?.version || '1.0.0';
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isAuthenticated) {
+        refreshProfile().catch(() => {});
+      }
+    }, [isAuthenticated, refreshProfile])
+  );
 
   React.useEffect(() => {
     fetchStoreDeliveryConfig().then((cfg) => {
       if (cfg.storePhone) setStorePhone(cfg.storePhone);
+      setStoreConfig({
+        storeLat: cfg.storeLat,
+        storeLng: cfg.storeLng,
+        maxDeliveryKm: cfg.maxDeliveryKm,
+      });
     });
   }, []);
 
@@ -97,39 +129,114 @@ export default function ProfileScreen() {
     );
   }, [user.name]);
 
-  const handleRedeemReward = (title: string, cost: number) => {
-    if (user.points < cost) {
+  const handleCopyMemberId = async () => {
+    if (!user.memberId) {
       showAppAlert({
-        type: 'warning',
-        title: 'Poin Belum Cukup',
-        message: `Kamu membutuhkan ${cost.toLocaleString('id-ID')} poin untuk menukar ${title}. Poin saat ini: ${user.points.toLocaleString('id-ID')}.`,
+        type: 'info',
+        title: 'Mode Tamu',
+        message: 'Masuk akun member terlebih dahulu untuk mendapatkan Nomor Member.',
       });
       return;
     }
-
-    showAppAlert({
-      type: 'confirm',
-      title: 'Konfirmasi Penukaran',
-      message: `Tukarkan ${cost.toLocaleString('id-ID')} poin dengan ${title}?`,
-      cancelText: 'Batal',
-      confirmText: 'Tukarkan',
-      onConfirm: () => {
-        deductPoints(cost);
-        showAppAlert({
-          type: 'success',
-          title: 'Penukaran Berhasil',
-          message: `Kupon/Hadiah ${title} telah ditambahkan ke akun Anda dan siap dipakai di kasir toko.`,
-        });
-      },
-    });
+    try {
+      await Clipboard.setStringAsync(user.memberId);
+      showAppAlert({
+        type: 'success',
+        title: 'Disalin ke Clipboard',
+        message: `Nomor Member ${user.memberId} berhasil disalin.`,
+      });
+    } catch {
+      showAppAlert({
+        type: 'info',
+        title: 'Nomor Member',
+        message: `Nomor Member Anda: ${user.memberId}`,
+      });
+    }
   };
 
-  const handleCopyMemberId = () => {
-    showAppAlert({
-      type: 'success',
-      title: 'Nomor Member',
-      message: `Nomor Member Anda: ${user.memberId}`,
-    });
+  const handleOpenEditProfile = () => {
+    setEditName(user.name || '');
+    setEditEmail(user.email || '');
+    setShowEditProfileModal(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (editName.trim().length < 2) {
+      showAppAlert({
+        type: 'warning',
+        title: 'Nama Tidak Valid',
+        message: 'Nama lengkap minimal 2 karakter.',
+      });
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      const res = await saveProfile({
+        name: editName.trim(),
+        email: editEmail.trim() || undefined,
+      });
+      if (!res.success) {
+        showAppAlert({
+          type: 'error',
+          title: 'Gagal Menyimpan Profil',
+          message: res.error || 'Terjadi kesalahan saat menyimpan profil.',
+        });
+        return;
+      }
+      setShowEditProfileModal(false);
+      showAppAlert({
+        type: 'success',
+        title: 'Profil Diperbarui',
+        message: res.message || 'Data profil member berhasil disimpan.',
+      });
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleSubmitChangePin = async () => {
+    if (!/^[0-9]{4,6}$/.test(oldPin.trim()) || !/^[0-9]{4,6}$/.test(newPin.trim())) {
+      showAppAlert({
+        type: 'warning',
+        title: 'Format PIN Salah',
+        message: 'PIN lama dan PIN baru harus 4–6 digit angka.',
+      });
+      return;
+    }
+    if (newPin.trim() !== confirmNewPin.trim()) {
+      showAppAlert({
+        type: 'warning',
+        title: 'Konfirmasi Tidak Cocok',
+        message: 'PIN baru dan konfirmasi PIN tidak sama.',
+      });
+      return;
+    }
+    setIsChangingPin(true);
+    try {
+      const res = await changeMobilePin({
+        old_pin: oldPin.trim(),
+        new_pin: newPin.trim(),
+      });
+      if (!res.success) {
+        showAppAlert({
+          type: 'error',
+          title: 'Gagal Mengubah PIN',
+          message: res.error || 'Periksa kembali PIN lama Anda.',
+        });
+        return;
+      }
+      setOldPin('');
+      setNewPin('');
+      setConfirmNewPin('');
+      setShowChangePinModal(false);
+      showAppAlert({
+        type: 'success',
+        title: 'PIN Diperbarui',
+        message: 'PIN akun member Anda berhasil diperbarui.',
+      });
+    } finally {
+      setIsChangingPin(false);
+    }
   };
 
   const handleLogout = () => {
@@ -241,24 +348,14 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Barcode Graphic Simulation */}
+            {/* Deterministic Local Barcode Graphic */}
             <TouchableOpacity
               style={styles.barcodeBox}
               onPress={() => setShowQrModal(true)}
               activeOpacity={0.85}
             >
               <View style={styles.barcodeLines}>
-                {[2, 1, 3, 1, 2, 4, 1, 2, 3, 1, 4, 2, 1, 3, 2, 1, 4, 1, 2, 3, 1, 2].map((w, idx) => (
-                  <View
-                    key={idx}
-                    style={{
-                      width: w * 2.2,
-                      height: 34,
-                      backgroundColor: '#2D1F00',
-                      marginRight: 2,
-                    }}
-                  />
-                ))}
+                <LocalBarcode value={user.memberId || 'YMB-GUEST'} height={34} color="#2D1F00" />
               </View>
               <View style={styles.scanPrompt}>
                 <QrCode size={13} color="#2D1F00" />
@@ -298,87 +395,25 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* 3. Reward Exchange Catalog */}
+        {/* 3. Honest POS Points Info Card */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleRow}>
-              <Gift size={18} color={Colors.light.primary} />
-              <Text style={styles.sectionTitle}>Tukar Poin Berkah</Text>
+              <ShieldCheck size={18} color="#059669" />
+              <Text style={styles.sectionTitle}>Cara Pakai Poin Member</Text>
             </View>
-            <Text style={styles.sectionSub}>Bisa dipakai belanja</Text>
           </View>
-
-          <View style={styles.rewardsList}>
-            {/* Reward 1 */}
-            <View style={styles.rewardCard}>
-              <View style={styles.rewardLeft}>
-                <View style={styles.rewardIconCircle}>
-                  <Receipt size={20} color={Colors.light.primary} />
-                </View>
-                <View style={styles.rewardTextWrap}>
-                  <Text style={styles.rewardTitle}>Voucher Belanja Rp 15.000</Text>
-                  <Text style={styles.rewardDesc}>Tanpa minimum belanja di toko fisik / online</Text>
-                  <View style={styles.costBadge}>
-                    <Coins size={12} color="#D97706" />
-                    <Text style={styles.costText}>1.500 Poin</Text>
-                  </View>
-                </View>
+          <View style={styles.rewardCard}>
+            <View style={styles.rewardLeft}>
+              <View style={[styles.rewardIconCircle, { backgroundColor: '#ECFDF5' }]}>
+                <QrCode size={20} color="#059669" />
               </View>
-              <TouchableOpacity
-                style={[styles.redeemActionBtn, user.points < 1500 && styles.redeemActionBtnDisabled]}
-                onPress={() => handleRedeemReward('Voucher Belanja Rp 15.000', 1500)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.redeemActionText}>Tukar</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Reward 2 */}
-            <View style={styles.rewardCard}>
-              <View style={styles.rewardLeft}>
-                <View style={styles.rewardIconCircle}>
-                  <Text style={{ fontSize: 20 }}>🍳</Text>
-                </View>
-                <View style={styles.rewardTextWrap}>
-                  <Text style={styles.rewardTitle}>Minyak Goreng 1L Gratis</Text>
-                  <Text style={styles.rewardDesc}>Ambil langsung di kasir Baiturrahman Mart</Text>
-                  <View style={styles.costBadge}>
-                    <Coins size={12} color="#D97706" />
-                    <Text style={styles.costText}>2.500 Poin</Text>
-                  </View>
-                </View>
+              <View style={styles.rewardTextWrap}>
+                <Text style={styles.rewardTitle}>Tukar Poin Langsung di Kasir Toko</Text>
+                <Text style={styles.rewardDesc}>
+                  Setiap belanja Rp 1.000 otomatis mendapat 1 poin. Tunjukkan QR Member di atas kepada kasir Baiturrahman Mart untuk penukaran voucher atau promo langsung.
+                </Text>
               </View>
-              <TouchableOpacity
-                style={[styles.redeemActionBtn, user.points < 2500 && styles.redeemActionBtnDisabled]}
-                onPress={() => handleRedeemReward('Minyak Goreng 1L Gratis', 2500)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.redeemActionText}>Tukar</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Reward 3: Sedekah Subuh */}
-            <View style={styles.rewardCard}>
-              <View style={styles.rewardLeft}>
-                <View style={[styles.rewardIconCircle, { backgroundColor: '#E6F4EA' }]}>
-                  <HeartHandshake size={20} color="#059669" />
-                </View>
-                <View style={styles.rewardTextWrap}>
-                  <Text style={styles.rewardTitle}>Sedekah Poin Masjid Baiturrahman</Text>
-                  <Text style={styles.rewardDesc}>Salurkan ke kotak santunan yatim & dhuafa</Text>
-                  <View style={[styles.costBadge, { backgroundColor: '#E6F4EA' }]}>
-                    <Coins size={12} color="#059669" />
-                    <Text style={[styles.costText, { color: '#059669' }]}>500 Poin (Rp 5.000)</Text>
-                  </View>
-                </View>
-              </View>
-              <TouchableOpacity
-                style={[styles.redeemActionBtn, { backgroundColor: '#059669' }]}
-                onPress={() => handleRedeemReward('Sedekah Poin Subuh Baiturrahman', 500)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.redeemActionText}>Salurkan</Text>
-              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -472,6 +507,52 @@ export default function ProfileScreen() {
               <ChevronRight size={18} color={Colors.light.textMuted} />
             </TouchableOpacity>
 
+            {/* Edit Profil & Ganti PIN (jika sudah login) */}
+            {isAuthenticated && (
+              <>
+                <View style={styles.menuDivider} />
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={handleOpenEditProfile}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.menuItemLeft}>
+                    <View style={styles.menuIconWrap}>
+                      <Edit2 size={18} color={Colors.light.primary} />
+                    </View>
+                    <View>
+                      <Text style={styles.menuItemTitle}>Edit Profil Member</Text>
+                      <Text style={styles.menuItemSub}>Perbarui nama lengkap & email</Text>
+                    </View>
+                  </View>
+                  <ChevronRight size={18} color={Colors.light.textMuted} />
+                </TouchableOpacity>
+
+                <View style={styles.menuDivider} />
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setOldPin('');
+                    setNewPin('');
+                    setConfirmNewPin('');
+                    setShowChangePinModal(true);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.menuItemLeft}>
+                    <View style={styles.menuIconWrap}>
+                      <KeyRound size={18} color={Colors.light.primary} />
+                    </View>
+                    <View>
+                      <Text style={styles.menuItemTitle}>Ganti PIN Akun</Text>
+                      <Text style={styles.menuItemSub}>Ubah PIN login 4–6 digit angka</Text>
+                    </View>
+                  </View>
+                  <ChevronRight size={18} color={Colors.light.textMuted} />
+                </TouchableOpacity>
+              </>
+            )}
+
             {/* Keluar Akun (jika sedang login) */}
             {isAuthenticated && (
               <>
@@ -501,7 +582,7 @@ export default function ProfileScreen() {
 
         {/* Version info */}
         <View style={styles.versionBox}>
-          <Text style={styles.versionText}>Baiturrahman Mart Mobile • Versi 2.2.0 (Build 57)</Text>
+          <Text style={styles.versionText}>Baiturrahman Mart Mobile • Versi {appVersion}</Text>
           <Text style={styles.copyrightText}>© 2026 Masjid Jami' Baiturrahman Sukmajaya Depok</Text>
         </View>
 
@@ -522,23 +603,17 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Real Scannable Member QR Code */}
+            {/* Offline Scannable Local Member QR Code */}
             <View style={styles.qrBox}>
               <View style={styles.qrImageContainer}>
-                <Image
-                  source={{
-                    uri: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(user.memberId || 'YMB-MEMBER')}&margin=10`,
-                  }}
-                  style={styles.qrImage}
-                  resizeMode="contain"
-                />
+                <LocalQRCode value={user.memberId || 'YMB-MEMBER'} size={200} />
                 {/* Center Mosque Emblem Overlay */}
                 <View style={styles.qrCenterLogo}>
                   <Text style={{ fontSize: 18 }}>🕌</Text>
                 </View>
               </View>
 
-              <Text style={styles.qrMemberNo}>{user.memberId}</Text>
+              <Text style={styles.qrMemberNo}>{user.memberId || '-'}</Text>
               <Text style={styles.qrMemberName}>{user.name} • {user.points.toLocaleString('id-ID')} Poin</Text>
             </View>
 
@@ -555,9 +630,97 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* Address Selection Modal */}
-      <AddressModal visible={showAddressModal} onClose={() => setShowAddressModal(false)} />
+      <AddressModal
+        visible={showAddressModal}
+        onClose={() => setShowAddressModal(false)}
+        storeConfig={storeConfig}
+      />
 
-      {/* Auth Modal (WhatsApp OTP & Demo Switcher) */}
+      {/* Edit Profile Modal */}
+      <Modal visible={showEditProfileModal} transparent animationType="fade" onRequestClose={() => setShowEditProfileModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.qrModalCard}>
+            <View style={styles.qrModalHeader}>
+              <Text style={styles.qrModalTitle}>Edit Profil Member</Text>
+              <TouchableOpacity onPress={() => setShowEditProfileModal(false)} style={styles.qrCloseBtn}>
+                <X size={18} color={Colors.light.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ gap: 10, marginVertical: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.light.text }}>Nama Lengkap</Text>
+              <TextInput
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Nama lengkap"
+                style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: Colors.light.text }}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.light.text }}>Email (Opsional)</Text>
+              <TextInput
+                value={editEmail}
+                onChangeText={setEditEmail}
+                placeholder="contoh@email.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: Colors.light.text }}
+              />
+            </View>
+            <TouchableOpacity style={styles.doneBtn} onPress={handleSaveProfile} disabled={isSavingProfile} activeOpacity={0.85}>
+              {isSavingProfile ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.doneBtnText}>Simpan Profil</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Change PIN Modal */}
+      <Modal visible={showChangePinModal} transparent animationType="fade" onRequestClose={() => setShowChangePinModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.qrModalCard}>
+            <View style={styles.qrModalHeader}>
+              <Text style={styles.qrModalTitle}>Ganti PIN Akun</Text>
+              <TouchableOpacity onPress={() => setShowChangePinModal(false)} style={styles.qrCloseBtn}>
+                <X size={18} color={Colors.light.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ gap: 10, marginVertical: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.light.text }}>PIN Lama</Text>
+              <TextInput
+                value={oldPin}
+                onChangeText={setOldPin}
+                placeholder="••••••"
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={6}
+                style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: Colors.light.text }}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.light.text }}>PIN Baru (4–6 digit)</Text>
+              <TextInput
+                value={newPin}
+                onChangeText={setNewPin}
+                placeholder="••••••"
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={6}
+                style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: Colors.light.text }}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.light.text }}>Konfirmasi PIN Baru</Text>
+              <TextInput
+                value={confirmNewPin}
+                onChangeText={setConfirmNewPin}
+                placeholder="Ulangi PIN baru"
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={6}
+                style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: Colors.light.text }}
+              />
+            </View>
+            <TouchableOpacity style={styles.doneBtn} onPress={handleSubmitChangePin} disabled={isChangingPin} activeOpacity={0.85}>
+              {isChangingPin ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.doneBtnText}>Simpan PIN Baru</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Auth Modal */}
       <AuthModal visible={showAuthModal} onClose={() => setShowAuthModal(false)} />
 
       {/* Bottom Nav */}

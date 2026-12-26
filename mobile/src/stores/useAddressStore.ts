@@ -29,6 +29,7 @@ interface AddressState {
   selectAddress: (id: string) => void;
   loadAddresses: (phone: string, memberId?: string) => Promise<void>;
   addAddress: (addr: Omit<CustomerAddress, 'id'>, memberId?: string) => Promise<void>;
+  updateAddress: (id: string, updates: Omit<CustomerAddress, 'id'>, memberId?: string) => Promise<void>;
   updateAddressCoords: (id: string, latitude: number, longitude: number, memberId?: string) => Promise<void>;
   deleteAddress: (id: string) => Promise<void>;
   clearAddresses: () => Promise<void>;
@@ -133,6 +134,32 @@ export const useAddressStore = create<AddressState>((set, get) => ({
       }
     } catch (e) {
       console.warn('[AddressStore] saveCustomerAddress error:', e);
+    }
+  },
+
+  updateAddress: async (id: string, updates: Omit<CustomerAddress, 'id'>, memberId?: string) => {
+    const nextList = get().addresses.map((a) =>
+      a.id === id ? { ...updates, id } : a
+    );
+    set({ addresses: nextList });
+    persistAddresses(nextList, get().selectedId);
+
+    try {
+      const numericId = parseInt(id.replace('addr-', ''), 10);
+      await saveCustomerAddress({
+        id: Number.isFinite(numericId) && id.startsWith('addr-') && numericId < 1e11 ? numericId : undefined,
+        member_id: memberId || '',
+        phone: updates.phone,
+        label: updates.label,
+        recipient_name: updates.recipientName,
+        address_line: updates.addressLine,
+        benchmark_note: updates.benchmarkNote,
+        latitude: updates.latitude,
+        longitude: updates.longitude,
+        is_primary: !!updates.isPrimary,
+      });
+    } catch (e) {
+      console.warn('[AddressStore] updateAddress sync error:', e);
     }
   },
 

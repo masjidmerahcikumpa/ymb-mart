@@ -67,9 +67,15 @@ export default function ExploreScreen() {
   // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
     let result = products.filter((product) => {
-      // Category filter
-      if (selectedCatId !== 'all' && String(product.category) !== String(selectedCatId)) {
-        return false;
+      // Category filter (case-insensitive against ID and category name)
+      if (selectedCatId !== 'all') {
+        const selectedCatObj = categories.find((c) => String(c.id) === String(selectedCatId));
+        const prodCatLower = String(product.category || '').toLowerCase();
+        const selIdLower = String(selectedCatId).toLowerCase();
+        const selNameLower = String(selectedCatObj?.name || '').toLowerCase();
+        if (prodCatLower !== selIdLower && (!selNameLower || prodCatLower !== selNameLower)) {
+          return false;
+        }
       }
       // Promo filter
       if (onlyPromo && !product.promoActive) {

@@ -24,6 +24,8 @@ import { BarcodeScannerModal } from '@/components/common/BarcodeScannerModal';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useCatalogStore } from '@/stores/useCatalogStore';
+import { fetchStoreDeliveryConfig } from '@/services/api';
+import { DEFAULT_STORE_DELIVERY_CONFIG, StoreDeliveryConfig } from '@/utils/location';
 
 import { Category } from '@/types/product';
 import { Colors, Spacing } from '@/constants/theme';
@@ -47,6 +49,25 @@ export default function HomeScreen() {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [showAddressModal, setShowAddressModal] = useState<boolean>(false);
   const [showScannerModal, setShowScannerModal] = useState<boolean>(false);
+  const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
+    DEFAULT_STORE_DELIVERY_CONFIG
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    fetchStoreDeliveryConfig().then((cfg) => {
+      if (mounted) {
+        setStoreConfig({
+          storeLat: cfg.storeLat,
+          storeLng: cfg.storeLng,
+          maxDeliveryKm: cfg.maxDeliveryKm,
+        });
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
   const user = useAuthStore((state) => state.user);
@@ -193,6 +214,7 @@ export default function HomeScreen() {
       <AddressModal
         visible={showAddressModal}
         onClose={() => setShowAddressModal(false)}
+        storeConfig={storeConfig}
       />
 
       {/* 7. In-Store Barcode & Price Checker Scanner */}

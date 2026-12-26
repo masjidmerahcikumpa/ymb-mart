@@ -325,10 +325,13 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/api/mobile/auth/profile", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			handleMobileAuthProfile(w, r)
+		} else if r.Method == "PUT" {
+			handleMobileAuthUpdateProfile(w, r)
 		} else {
 			http.Error(w, "Method not allowed", 405)
 		}
 	})
+	mux.HandleFunc("/api/mobile/auth/change-pin", requireMethod("POST", handleMobileAuthChangePIN))
 	mux.HandleFunc("/api/mobile/addresses", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			handleMobileGetAddresses(w, r)

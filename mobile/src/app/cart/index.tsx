@@ -49,6 +49,7 @@ import {
   cancelMobileOrder,
   fetchStoreDeliveryConfig,
 } from '@/services/api';
+import { getExpoPushToken } from '@/services/notifications';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import {
@@ -97,6 +98,10 @@ export default function CartScreen() {
   const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
     DEFAULT_STORE_DELIVERY_CONFIG
   );
+  const [courierInfo, setCourierInfo] = useState<{ name: string; phone: string }>({
+    name: 'Kurir Baiturrahman Mart',
+    phone: '',
+  });
   const [isDetectingGps, setIsDetectingGps] = useState(false);
 
   useEffect(() => {
@@ -107,6 +112,10 @@ export default function CartScreen() {
         storeLat: cfg.storeLat,
         storeLng: cfg.storeLng,
         maxDeliveryKm: cfg.maxDeliveryKm,
+      });
+      setCourierInfo({
+        name: cfg.courierName || 'Kurir Baiturrahman Mart',
+        phone: cfg.courierPhone || cfg.storePhone || '',
       });
       setQrisImageData(cfg.qrisImageData || '');
       setQrisMerchantName(cfg.qrisMerchantName || 'Baiturrahman Mart (ShopeePay QRIS)');
@@ -247,14 +256,33 @@ export default function CartScreen() {
       return;
     }
 
+    const customerPhone = (selectedAddress?.phone || authUser?.phone || '').trim();
+    if (!customerPhone) {
+      showAppAlert({
+        type: 'warning',
+        title: 'Nomor HP Diperlukan',
+        message: 'Silakan masuk akun member atau lengkapi nomor WhatsApp/HP pada alamat Anda sebelum checkout.',
+      });
+      setShowAddressModal(true);
+      return;
+    }
+
+    const customerName =
+      (selectedAddress?.recipientName || authUser?.name || '').trim() || 'Pelanggan Baiturrahman';
+    const addressText =
+      fulfillment === 'pickup'
+        ? 'Ambil di Toko (Baiturrahman Mart)'
+        : `${selectedAddress?.label || 'Rumah'}: ${selectedAddress?.addressLine || ''}`;
+
     setIsSubmittingOrder(true);
     try {
+      const pushToken = await getExpoPushToken().catch(() => null);
       const payload = {
         member_id: isAuthenticated ? authUser?.memberId || '' : '',
-        customer_name: selectedAddress?.recipientName || authUser?.name || 'Pelanggan Baiturrahman',
-        customer_phone: selectedAddress?.phone || authUser?.phone || '081234567890',
+        customer_name: customerName,
+        customer_phone: customerPhone,
         fulfillment_type: fulfillment,
-        address_text: `${selectedAddress?.label || 'Rumah'}: ${selectedAddress?.addressLine || 'Alamat Belum Diset'}`,
+        address_text: addressText,
         delivery_lat: fulfillment === 'delivery' ? selectedAddress?.latitude : undefined,
         delivery_lng: fulfillment === 'delivery' ? selectedAddress?.longitude : undefined,
         infaq_amount: infaqAmount,
@@ -262,6 +290,7 @@ export default function CartScreen() {
         delivery_fee: deliveryFee,
         payment_method: paymentMethod,
         shopper_notes: '',
+        push_token: pushToken || undefined,
         items: cartList.map((item) => ({
           product_id: item.product.id,
           qty: item.qty,
@@ -271,18 +300,29 @@ export default function CartScreen() {
 
       const res = await createMobileOrder(payload);
       if (!res.success) {
+        let errMessage = res.error || 'Mohon periksa kembali ketersediaan stok produk Anda.';
+        if (res.out_of_stock_item) {
+          errMessage = `Stok "${res.out_of_stock_item}" tidak mencukupi (tersedia online: ${res.available_online ?? 0}).`;
+        } else if (res.distance_km !== undefined && res.max_delivery_km !== undefined) {
+          errMessage = `Jarak pengantaran (${res.distance_km.toFixed(2)} km) melebihi batas maksimal ${res.max_delivery_km} km.`;
+        }
         showAppAlert({
           type: 'error',
           title: 'Gagal Memproses Pesanan',
-          message: res.error || 'Mohon periksa kembali ketersediaan stok produk Anda.',
+          message: errMessage,
         });
         return;
       }
 
       if (res.order_no) {
-
         setActiveOrderNo(res.order_no);
-        setCountdown(895); // Reset 15 mins timer
+        if (res.expires_at) {
+          const msLeft = new Date(res.expires_at).getTime() - Date.now();
+          const secLeft = Number.isFinite(msLeft) ? Math.max(0, Math.floor(msLeft / 1000)) : 900;
+          setCountdown(secLeft);
+        } else {
+          setCountdown(900);
+        }
         setShowQrisModal(true);
       }
     } catch (err: any) {
@@ -327,13 +367,18 @@ export default function CartScreen() {
         grandTotal,
         fulfillment,
         paymentMethod,
-        recipientName: selectedAddress?.recipientName || 'Pelanggan',
-        address: selectedAddress?.addressLine || '',
+        paymentStatus: 'awaiting_verification',
+        rawStatus: 'awaiting_verification',
+        recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
+        address:
+          fulfillment === 'pickup'
+            ? 'Ambil di Toko (Baiturrahman Mart)'
+            : selectedAddress?.addressLine || '',
         createdAt: `${timeStr} WIB`,
         dateStr,
         status: 'active',
-        driverName: 'Pak Joko (Kurir Kilat Masjid)',
-        driverPhone: '+628123456789',
+        driverName: courierInfo.name,
+        driverPhone: courierInfo.phone,
         etaMinutes: 15,
       };
 
@@ -354,12 +399,65 @@ export default function CartScreen() {
     }
   };
 
-  const handleCancelOrder = () => {
-    if (activeOrderNo) {
-      cancelMobileOrder(activeOrderNo).catch(() => {});
-      setActiveOrderNo(null);
-    }
+  const handlePayLater = () => {
+    const orderNo = activeOrderNo;
     setShowQrisModal(false);
+    if (orderNo) {
+      const now = new Date();
+      const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const dateStr = `Hari Ini, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+      const pendingOrder: PlacedOrder = {
+        orderId: orderNo,
+        items: [...cartList],
+        subtotal,
+        deliveryFee,
+        discount: voucherDiscount,
+        infaq: infaqAmount,
+        grandTotal,
+        fulfillment,
+        paymentMethod,
+        paymentStatus: 'unpaid',
+        rawStatus: 'pending_payment',
+        recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
+        address:
+          fulfillment === 'pickup'
+            ? 'Ambil di Toko (Baiturrahman Mart)'
+            : selectedAddress?.addressLine || '',
+        createdAt: `${timeStr} WIB`,
+        dateStr,
+        status: 'active',
+        driverName: courierInfo.name,
+        driverPhone: courierInfo.phone,
+        etaMinutes: 15,
+      };
+      addOrder(pendingOrder);
+      setLastOrder(pendingOrder);
+      clearCart();
+      setActiveOrderNo(null);
+      router.push(`/order/tracking?id=${orderNo}` as any);
+    }
+  };
+
+  const handleCancelOrder = () => {
+    if (!activeOrderNo) {
+      setShowQrisModal(false);
+      return;
+    }
+    const orderNo = activeOrderNo;
+    showAppAlert({
+      type: 'confirm',
+      title: 'Batalkan Pesanan?',
+      message: `Pesanan #${orderNo} akan dibatalkan dan alokasi stok dikembalikan.`,
+      cancelText: 'Kembali',
+      confirmText: 'Ya, Batalkan',
+      destructive: true,
+      onConfirm: () => {
+        cancelMobileOrder(orderNo).catch(() => {});
+        setActiveOrderNo(null);
+        setShowQrisModal(false);
+      },
+    });
   };
 
   const handleBack = () => {
@@ -813,7 +911,7 @@ export default function CartScreen() {
         transparent={true}
         animationType="fade"
         onRequestClose={() => {
-          if (!isCheckingPayment) handleCancelOrder();
+          if (!isCheckingPayment) handlePayLater();
         }}
       >
         <View style={styles.modalBackdrop}>
@@ -832,7 +930,7 @@ export default function CartScreen() {
               </View>
               <TouchableOpacity
                 style={styles.closeBtn}
-                onPress={() => !isCheckingPayment && handleCancelOrder()}
+                onPress={() => !isCheckingPayment && handlePayLater()}
                 disabled={isCheckingPayment}
                 activeOpacity={0.7}
               >
@@ -845,9 +943,13 @@ export default function CartScreen() {
               <Text style={styles.modalTotalLabel}>TOTAL PEMBAYARAN</Text>
               <Text style={styles.modalTotalValue}>{formatRupiah(grandTotal)}</Text>
               <View style={styles.countdownRow}>
-                <Clock size={13} color="#D97706" />
-                <Text style={styles.countdownText}>
-                  Kedaluwarsa dalam: <Text style={{ fontWeight: '800' }}>{formatTime(countdown)}</Text>
+                <Clock size={13} color={countdown <= 0 ? '#DC2626' : '#D97706'} />
+                <Text style={[styles.countdownText, countdown <= 0 && { color: '#DC2626' }]}>
+                  {countdown <= 0 ? (
+                    <Text style={{ fontWeight: '800' }}>Waktu pembayaran habis! Silakan batalkan & pesan ulang.</Text>
+                  ) : (
+                    <>Kedaluwarsa dalam: <Text style={{ fontWeight: '800' }}>{formatTime(countdown)}</Text></>
+                  )}
                 </Text>
               </View>
             </View>
@@ -886,9 +988,9 @@ export default function CartScreen() {
             {/* Action Buttons */}
             <View style={styles.modalActions}>
               <TouchableOpacity
-                style={[styles.confirmPaidBtn, isCheckingPayment && { opacity: 0.85 }]}
+                style={[styles.confirmPaidBtn, (isCheckingPayment || countdown <= 0) && { opacity: 0.55 }]}
                 onPress={handleConfirmPaid}
-                disabled={isCheckingPayment}
+                disabled={isCheckingPayment || countdown <= 0}
                 activeOpacity={0.85}
               >
                 {isCheckingPayment ? (
@@ -904,14 +1006,24 @@ export default function CartScreen() {
                 )}
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.cancelPayBtn}
-                onPress={handleCancelOrder}
-                disabled={isCheckingPayment}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.cancelPayText}>Batal / Bayar Nanti</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  style={[styles.cancelPayBtn, { flex: 1, backgroundColor: '#F1F5F9', borderRadius: 12 }]}
+                  onPress={handlePayLater}
+                  disabled={isCheckingPayment}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.cancelPayText, { color: Colors.light.text }]}>Bayar Nanti</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.cancelPayBtn, { flex: 1, backgroundColor: '#FEF2F2', borderRadius: 12 }]}
+                  onPress={handleCancelOrder}
+                  disabled={isCheckingPayment}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.cancelPayText, { color: Colors.light.danger }]}>Batalkan Pesanan</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </View>

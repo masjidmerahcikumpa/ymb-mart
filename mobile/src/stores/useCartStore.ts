@@ -1,5 +1,8 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Product } from '@/types/product';
+
+const CART_STORAGE_KEY = 'ymb_mart_cart_v1';
 
 export interface CartItem {
   product: Product;
@@ -19,6 +22,8 @@ export interface PlacedOrder {
   grandTotal: number;
   fulfillment: 'delivery' | 'pickup';
   paymentMethod: string;
+  paymentStatus?: string;
+  rawStatus?: string;
   recipientName: string;
   address: string;
   createdAt: string;
@@ -29,15 +34,46 @@ export interface PlacedOrder {
   etaMinutes?: number;
 }
 
+function persistCartItems(items: Record<number, CartItem>) {
+  try {
+    const safe: Record<number, CartItem> = {};
+    for (const [key, entry] of Object.entries(items)) {
+      const img = entry.product.imageUrl || '';
+      safe[Number(key)] = {
+        ...entry,
+        product:
+          img.startsWith('data:') && img.length > 8192
+            ? { ...entry.product, imageUrl: '' }
+            : entry.product,
+      };
+    }
+    AsyncStorage.setItem(CART_STORAGE_KEY, JSON.stringify(safe)).catch(() => {});
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface CartState {
   items: Record<number, CartItem>;
   lastOrder: PlacedOrder | null;
   orders: PlacedOrder[];
+  hydrateCart: () => Promise<void>;
   setLastOrder: (order: PlacedOrder) => void;
   addOrder: (order: PlacedOrder) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   getOrderById: (orderId: string) => PlacedOrder | undefined;
   reorderItems: (orderId: string) => void;
+  reorderFromItems: (
+    orderItems: {
+      product_id: number;
+      product_name: string;
+      price: number;
+      qty: number;
+      shopper_note?: string;
+    }[],
+    catalogProducts: Product[]
+  ) => { added: number; skipped: number };
+  setItem: (product: Product, qty: number, shopperNote?: string) => void;
   addItem: (product: Product, qty?: number, shopperNote?: string) => void;
   updateQty: (productId: number, qty: number) => void;
   removeItem: (productId: number) => void;
@@ -52,10 +88,24 @@ export const useCartStore = create<CartState>((set, get) => ({
   items: {},
   lastOrder: null,
   orders: [],
+
+  hydrateCart: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(CART_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        set({ items: parsed });
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+  },
+
   setLastOrder: (order: PlacedOrder) => set({ lastOrder: order }),
   addOrder: (order: PlacedOrder) =>
     set((state) => ({
-      orders: [order, ...state.orders],
+      orders: [order, ...state.orders.filter((o) => o.orderId !== order.orderId)],
       lastOrder: order,
     })),
   updateOrderStatus: (orderId: string, status: OrderStatus) =>
@@ -64,7 +114,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       lastOrder: state.lastOrder?.orderId === orderId ? { ...state.lastOrder, status } : state.lastOrder,
     })),
   getOrderById: (orderId: string) => {
-    return get().orders.find((o) => o.orderId === orderId) || get().lastOrder || undefined;
+    return get().orders.find((o) => o.orderId === orderId) || (get().lastOrder?.orderId === orderId ? get().lastOrder || undefined : undefined);
   },
   reorderItems: (orderId: string) => {
     const order = get().orders.find((o) => o.orderId === orderId);
@@ -72,6 +122,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const nextItems = { ...state.items };
       order.items.forEach((item) => {
+        if (item.product.stock <= 0) return;
         const existing = nextItems[item.product.id];
         const newQty = existing ? existing.qty + item.qty : item.qty;
         nextItems[item.product.id] = {
@@ -80,7 +131,56 @@ export const useCartStore = create<CartState>((set, get) => ({
           shopperNote: item.shopperNote || '',
         };
       });
+      persistCartItems(nextItems);
       return { items: nextItems };
+    });
+  },
+  reorderFromItems: (orderItems, catalogProducts) => {
+    let added = 0;
+    let skipped = 0;
+    set((state) => {
+      const nextItems = { ...state.items };
+      for (const it of orderItems) {
+        const live = catalogProducts.find((p) => p.id === it.product_id);
+        if (!live || live.stock <= 0) {
+          skipped += 1;
+          continue;
+        }
+        const existing = nextItems[live.id];
+        const desiredQty = existing ? existing.qty + it.qty : it.qty;
+        const finalQty = Math.min(desiredQty, live.stock);
+        if (finalQty <= 0) {
+          skipped += 1;
+          continue;
+        }
+        nextItems[live.id] = {
+          product: live,
+          qty: finalQty,
+          shopperNote: it.shopper_note || existing?.shopperNote || '',
+        };
+        added += 1;
+      }
+      persistCartItems(nextItems);
+      return { items: nextItems };
+    });
+    return { added, skipped };
+  },
+
+  setItem: (product: Product, qty: number, shopperNote = '') => {
+    set((state) => {
+      const next = { ...state.items };
+      const finalQty = Math.min(qty, product.stock);
+      if (finalQty <= 0) {
+        delete next[product.id];
+      } else {
+        next[product.id] = {
+          product,
+          qty: finalQty,
+          shopperNote,
+        };
+      }
+      persistCartItems(next);
+      return { items: next };
     });
   },
 
@@ -89,44 +189,38 @@ export const useCartStore = create<CartState>((set, get) => ({
       const existing = state.items[product.id];
       const newQty = existing ? existing.qty + qty : qty;
       const finalQty = Math.min(newQty, product.stock);
+      const next = { ...state.items };
       if (finalQty <= 0) {
-        const next = { ...state.items };
         delete next[product.id];
-        return { items: next };
+      } else {
+        next[product.id] = {
+          product,
+          qty: finalQty,
+          shopperNote: shopperNote || existing?.shopperNote || '',
+        };
       }
-
-      return {
-        items: {
-          ...state.items,
-          [product.id]: {
-            product,
-            qty: finalQty,
-            shopperNote: shopperNote || existing?.shopperNote || '',
-          },
-        },
-      };
+      persistCartItems(next);
+      return { items: next };
     });
   },
 
   updateQty: (productId: number, qty: number) => {
     set((state) => {
+      const next = { ...state.items };
       if (qty <= 0) {
-        const next = { ...state.items };
         delete next[productId];
+        persistCartItems(next);
         return { items: next };
       }
       const existing = state.items[productId];
       if (!existing) return state;
 
-      return {
-        items: {
-          ...state.items,
-          [productId]: {
-            ...existing,
-            qty: Math.min(qty, existing.product.stock),
-          },
-        },
+      next[productId] = {
+        ...existing,
+        qty: Math.min(qty, existing.product.stock),
       };
+      persistCartItems(next);
+      return { items: next };
     });
   },
 
@@ -134,6 +228,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const next = { ...state.items };
       delete next[productId];
+      persistCartItems(next);
       return { items: next };
     });
   },
@@ -142,21 +237,27 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const existing = state.items[productId];
       if (!existing) return state;
-      return {
-        items: {
-          ...state.items,
-          [productId]: {
-            ...existing,
-            shopperNote: note,
-          },
+      const next = {
+        ...state.items,
+        [productId]: {
+          ...existing,
+          shopperNote: note,
         },
       };
+      persistCartItems(next);
+      return { items: next };
     });
   },
 
-  clearCart: () => set({ items: {} }),
+  clearCart: () => {
+    AsyncStorage.removeItem(CART_STORAGE_KEY).catch(() => {});
+    set({ items: {} });
+  },
 
-  resetAll: () => set({ items: {}, orders: [], lastOrder: null }),
+  resetAll: () => {
+    AsyncStorage.removeItem(CART_STORAGE_KEY).catch(() => {});
+    set({ items: {}, orders: [], lastOrder: null });
+  },
 
   getTotalItems: () => {
     return Object.values(get().items).reduce((acc, item) => acc + item.qty, 0);

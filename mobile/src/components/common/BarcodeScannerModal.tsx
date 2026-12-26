@@ -27,10 +27,11 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { Product } from '@/types/product';
-import { fetchProducts } from '@/services/api';
+import { useCatalogStore } from '@/stores/useCatalogStore';
 import { useCartStore } from '@/stores/useCartStore';
 import { showAppAlert } from '@/stores/useAlertStore';
 
@@ -45,29 +46,25 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 }) => {
   const router = useRouter();
   const addItem = useCartStore((state) => state.addItem);
+  const productsList = useCatalogStore((state) => state.products);
+  const [permission, requestPermission] = useCameraPermissions();
 
   const [flashlight, setFlashlight] = useState(false);
   const [manualCode, setManualCode] = useState('');
-  const [productsList, setProductsList] = useState<Product[]>([]);
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null);
   const [scanStatus, setScanStatus] = useState<'idle' | 'found' | 'not_found'>('idle');
   const [cameraActive, setCameraActive] = useState(false);
+  const lastScannedRef = useRef<string>('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Load products list for lookup
   useEffect(() => {
     if (visible) {
-      fetchProducts().then((res) => {
-        if (res && res.length > 0) {
-          setProductsList(res);
-        }
-      });
       setScanStatus('idle');
       setScannedProduct(null);
       setManualCode('');
+      lastScannedRef.current = '';
 
-      // Web webcam initialization
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         navigator.mediaDevices
           .getUserMedia({ video: { facingMode: 'environment' } })
@@ -79,12 +76,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             }
           })
           .catch(() => {
-            // Camera permission denied or not available; fallback to visual scanner
             setCameraActive(false);
           });
       }
     } else {
-      // Stop camera stream when modal closed
       if (Platform.OS === 'web' && videoRef.current && videoRef.current.srcObject) {
         const stream = videoRef.current.srcObject as MediaStream;
         stream.getTracks().forEach((track) => track.stop());
@@ -162,7 +157,36 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         {/* 2. Camera Viewfinder Area */}
         <View style={styles.viewfinderContainer}>
-          {Platform.OS === 'web' && cameraActive ? (
+          {Platform.OS !== 'web' && permission?.granted ? (
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              enableTorch={flashlight}
+              barcodeScannerSettings={{
+                barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'],
+              }}
+              onBarcodeScanned={({ data }) => {
+                if (scanStatus !== 'idle') return;
+                if (!data || data === lastScannedRef.current) return;
+                lastScannedRef.current = data;
+                setManualCode(data);
+                handleLookup(data);
+              }}
+            />
+          ) : Platform.OS !== 'web' ? (
+            <View style={[styles.cameraSimulatedBg, { paddingHorizontal: 24, gap: 10 }]}>
+              <ScanLine size={36} color="#FED65B" />
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                Izinkan akses kamera untuk memindai barcode produk langsung
+              </Text>
+              <TouchableOpacity
+                onPress={() => requestPermission().catch(() => {})}
+                style={{ backgroundColor: '#FED65B', paddingHorizontal: 18, paddingVertical: 8, borderRadius: 10 }}
+              >
+                <Text style={{ color: '#090D16', fontWeight: '800', fontSize: 12 }}>Aktifkan Kamera</Text>
+              </TouchableOpacity>
+            </View>
+          ) : cameraActive ? (
             // Native HTML5 video stream on web
             <div
               style={{
@@ -191,7 +215,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               />
             </div>
           ) : (
-            // Simulated realistic dark optical viewfinder canvas
             <View style={styles.cameraSimulatedBg}>
               <View style={styles.cameraAperture}>
                 <Text style={{ fontSize: 36 }}>🛒</Text>

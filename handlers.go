@@ -5751,16 +5751,30 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 	initialStatus := "pending_payment"
 	initialPaymentStatus := "unpaid"
 
+	// Resolve courier defaults from settings using sqlTx (avoid single-conn SQLite deadlock)
+	driverName := "Kurir Baiturrahman Mart"
+	driverPhone := ""
+	var cfgCourierName, cfgCourierPhone, cfgStorePhone string
+	if sqlTx.QueryRow("SELECT value FROM settings WHERE key='courier_name'").Scan(&cfgCourierName) == nil && strings.TrimSpace(cfgCourierName) != "" {
+		driverName = strings.TrimSpace(cfgCourierName)
+	}
+	if sqlTx.QueryRow("SELECT value FROM settings WHERE key='courier_phone'").Scan(&cfgCourierPhone) == nil && strings.TrimSpace(cfgCourierPhone) != "" {
+		driverPhone = strings.TrimSpace(cfgCourierPhone)
+	} else if sqlTx.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&cfgStorePhone) == nil && strings.TrimSpace(cfgStorePhone) != "" {
+		driverPhone = strings.TrimSpace(cfgStorePhone)
+	}
+
 	// Insert into online_orders
 	orderRes, err := sqlTx.Exec(`INSERT INTO online_orders (
 		order_no, member_id, customer_name, customer_phone, fulfillment_type, 
 		address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
 		infaq_amount, total_amount, payment_method, payment_status, shopper_notes,
 		driver_name, driver_phone, eta_minutes, expires_at, created_at, updated_at, sync_status, push_token
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pak Joko (Kurir Kilat Masjid)', '+628123456789', 15, ?, ?, ?, 'pending', ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 15, ?, ?, ?, 'pending', ?)`,
 		orderNo, req.MemberID, req.CustomerName, req.CustomerPhone, fulfillmentType,
 		req.AddressText, req.DeliveryLat, req.DeliveryLng, initialStatus, itemsSubtotal, deliveryFee, voucherDiscount,
 		infaqAmount, grandTotal, paymentMethod, initialPaymentStatus, req.ShopperNotes,
+		driverName, driverPhone,
 		expiresAt.UTC().Format(time.RFC3339), now.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"),
 		req.PushToken,
 	)
@@ -6083,7 +6097,7 @@ func handleMobilePayOrder(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
-	go notifyOrderStatusChange(orderNo, "paid")
+	dispatchOrderStatusNotification(orderNo, "paid")
 
 	jsonResponse(w, map[string]interface{}{
 		"success":  true,
@@ -6182,7 +6196,7 @@ func handleMobileCancelOrder(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
-	go notifyOrderStatusChange(orderNo, "cancelled")
+	dispatchOrderStatusNotification(orderNo, "cancelled")
 
 	jsonResponse(w, map[string]interface{}{
 		"success":  true,
@@ -6441,7 +6455,7 @@ func handleMobileUpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 			"status":   nextStatus,
 		},
 	})
-	go notifyOrderStatusChange(orderNo, nextStatus)
+	dispatchOrderStatusNotification(orderNo, nextStatus)
 
 	jsonResponse(w, map[string]interface{}{
 		"success":  true,
@@ -6725,7 +6739,7 @@ func handleAdminConfirmOnlinePayment(w http.ResponseWriter, r *http.Request) {
 			"status":        nextStatus,
 		},
 	})
-	go notifyOrderStatusChange(orderNo, nextStatus)
+	dispatchOrderStatusNotification(orderNo, nextStatus)
 
 	jsonResponse(w, map[string]interface{}{
 		"success":        true,
@@ -7091,7 +7105,7 @@ func CancelExpiredOrders() (int, error) {
 				"status":   "cancelled",
 			},
 		})
-		go notifyOrderStatusChange(orderNo, "cancelled")
+		dispatchOrderStatusNotification(orderNo, "cancelled")
 	}
 
 	if cancelledCount > 0 {
@@ -7117,9 +7131,18 @@ func handleCleanupExpiredOrders(w http.ResponseWriter, r *http.Request) {
 // === Push Notifications (Expo Push API) ===
 
 var (
-	expoPushAPIURL = "https://exp.host/--/api/v2/push/send"
-	expoPushClient = &http.Client{Timeout: 6 * time.Second}
+	expoPushAPIURL       = "https://exp.host/--/api/v2/push/send"
+	expoPushClient       = &http.Client{Timeout: 6 * time.Second}
+	expoPushVercelClient = &http.Client{Timeout: 2 * time.Second}
 )
+
+func dispatchOrderStatusNotification(orderNo, newStatus string) {
+	if os.Getenv("VERCEL") == "1" {
+		notifyOrderStatusChange(orderNo, newStatus)
+		return
+	}
+	go notifyOrderStatusChange(orderNo, newStatus)
+}
 
 type ExpoPushMessage struct {
 	To        string                 `json:"to"`
@@ -7182,7 +7205,11 @@ func sendExpoPushNotification(messages []ExpoPushMessage) error {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Accept-Encoding", "gzip, deflate")
 
-	resp, err := expoPushClient.Do(req)
+	client := expoPushClient
+	if os.Getenv("VERCEL") == "1" {
+		client = expoPushVercelClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		logError("sendExpoPushNotification do", err)
 		return err

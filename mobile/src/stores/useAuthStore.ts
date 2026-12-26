@@ -4,11 +4,13 @@ import {
   loginMobileMember,
   registerMobileMember,
   fetchMobileMemberProfile,
+  updateMobileProfile,
   setMobileAuthToken,
   MobileMemberDTO,
 } from '@/services/api';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useCartStore } from '@/stores/useCartStore';
+import { syncPushTokenWithBackend } from '@/services/notifications';
 
 const AUTH_STORAGE_KEY = 'ymb_mart_member_session_v1';
 
@@ -80,7 +82,7 @@ interface AuthState {
     email?: string;
   }) => Promise<AuthActionResult>;
   logout: () => Promise<void>;
-  deductPoints: (amount: number) => boolean;
+  saveProfile: (payload: { name: string; email?: string }) => Promise<AuthActionResult>;
   addPoints: (amount: number) => void;
   updateProfile: (updates: Partial<UserProfile>) => void;
 }
@@ -110,6 +112,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             .getState()
             .loadAddresses(parsed.user.phone, parsed.user.memberId)
             .catch(() => {});
+          if (parsed.user.phone) {
+            syncPushTokenWithBackend(parsed.user.phone).catch(() => {});
+          }
           return;
         }
       }
@@ -148,6 +153,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .getState()
       .loadAddresses(profile.phone, profile.memberId)
       .catch(() => {});
+    if (profile.phone) {
+      syncPushTokenWithBackend(profile.phone).catch(() => {});
+    }
     return { success: true, message: res.message };
   },
 
@@ -168,6 +176,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .getState()
       .loadAddresses(profile.phone, profile.memberId)
       .catch(() => {});
+    if (profile.phone) {
+      syncPushTokenWithBackend(profile.phone).catch(() => {});
+    }
     return { success: true, message: res.message };
   },
 
@@ -183,15 +194,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useCartStore.getState().resetAll();
   },
 
-  deductPoints: (amount: number) => {
-    const current = get().user.points;
-    if (current < amount) return false;
-    const updated = { ...get().user, points: current - amount };
-    set({ user: updated });
-    if (get().isAuthenticated) {
-      persistSession(true, updated, get().token).catch(() => {});
+  saveProfile: async (payload) => {
+    const res = await updateMobileProfile(payload);
+    if (!res.success || !res.member) {
+      return {
+        success: false,
+        error: res.error || 'Gagal memperbarui profil.',
+      };
     }
-    return true;
+    const updated = mapMemberDTO(res.member);
+    set({ user: updated });
+    await persistSession(true, updated, get().token);
+    return { success: true, message: res.message || 'Profil berhasil diperbarui.' };
   },
 
   addPoints: (amount: number) => {

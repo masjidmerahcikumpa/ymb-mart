@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,8 @@ import {
   TextInput,
   StyleSheet,
   StatusBar,
-  Alert,
+  Share,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -16,80 +17,170 @@ import {
   ArrowLeft,
   Share2,
   ShoppingBag,
-  Zap,
   CheckCircle2,
   MessageSquare,
   Plus,
   Minus,
   ShieldCheck,
-  Store,
+  AlertCircle,
 } from 'lucide-react-native';
 
-import { MOCK_PRODUCTS } from '@/constants/mockData';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore } from '@/stores/useCartStore';
+import { useCatalogStore } from '@/stores/useCatalogStore';
+import { showAppAlert } from '@/stores/useAlertStore';
 import { fetchProductById } from '@/services/api';
 import { Product } from '@/types/product';
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
+  const numericId = Number(id);
 
-  const [product, setProduct] = useState<Product>(
-    () => MOCK_PRODUCTS.find((p) => p.id === Number(id)) ?? MOCK_PRODUCTS[0]
+  const catalogProducts = useCatalogStore((state) => state.products);
+  const catalogHit = useMemo(
+    () => catalogProducts.find((p) => p.id === numericId) || null,
+    [catalogProducts, numericId]
   );
 
-  React.useEffect(() => {
+  const [product, setProduct] = useState<Product | null>(catalogHit);
+  const [isLoading, setIsLoading] = useState<boolean>(!catalogHit);
+
+  useEffect(() => {
+    if (catalogHit) {
+      setProduct(catalogHit);
+      setIsLoading(false);
+      return;
+    }
     let isMounted = true;
-    if (id) {
-      fetchProductById(Number(id)).then((found) => {
-        if (isMounted && found) {
-          setProduct(found);
-        }
-      });
+    if (Number.isFinite(numericId) && numericId > 0) {
+      setIsLoading(true);
+      fetchProductById(numericId)
+        .then((found) => {
+          if (isMounted) setProduct(found);
+        })
+        .finally(() => {
+          if (isMounted) setIsLoading(false);
+        });
+    } else {
+      setIsLoading(false);
     }
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [numericId, catalogHit]);
 
   const items = useCartStore((state) => state.items);
-  const cartItem = items[product.id];
-  const addItem = useCartStore((state) => state.addItem);
+  const cartItem = product ? items[product.id] : undefined;
+  const setItem = useCartStore((state) => state.setItem);
   const totalCartItems = useMemo(
     () => Object.values(items).reduce((acc, it) => acc + it.qty, 0),
     [items]
   );
 
-  const [qty, setQty] = useState(cartItem?.qty || 1);
-  const [shopperNote, setShopperNote] = useState(cartItem?.shopperNote || '');
-  const [deliveryMethod, setDeliveryMethod] = useState<'express' | 'pickup'>('express');
+  const [qty, setQty] = useState(1);
+  const [shopperNote, setShopperNote] = useState('');
 
-  const isDiscounted = product.promoActive && product.promoPrice;
-  const finalPrice = isDiscounted ? product.promoPrice! : product.price;
-
-  const handleAddToCart = () => {
-    addItem(product, qty, shopperNote);
-    Alert.alert(
-      'Berhasil Ditambahkan! 🛍️',
-      `${qty}x ${product.name} telah dimasukkan ke keranjang belanja.`,
-      [
-        { text: 'Lanjut Belanja', style: 'cancel' },
-        { text: 'Lihat Keranjang', onPress: () => router.push('/cart' as any) },
-      ]
-    );
-  };
-
-  const handleShare = () => {
-    Alert.alert('Bagikan Produk', `Bagikan tautan ${product.name} ke WhatsApp warga.`);
-  };
+  useEffect(() => {
+    if (!product) return;
+    if (cartItem) {
+      setQty(Math.max(1, Math.min(cartItem.qty, Math.max(1, product.stock))));
+      setShopperNote(cartItem.shopperNote || '');
+    } else {
+      setQty(1);
+      setShopperNote('');
+    }
+  }, [product?.id]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.push('/');
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <View style={styles.navBar}>
+          <TouchableOpacity style={styles.navBtn} onPress={handleBack} activeOpacity={0.7}>
+            <ArrowLeft size={20} color={Colors.light.text} />
+          </TouchableOpacity>
+          <Text style={styles.navTitle}>Detail Produk</Text>
+          <View style={{ width: 38 }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+          <ActivityIndicator size="large" color={Colors.light.primary} />
+          <Text style={{ fontSize: 13, color: Colors.light.textMuted }}>Memuat detail produk...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!product) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <View style={styles.navBar}>
+          <TouchableOpacity style={styles.navBtn} onPress={handleBack} activeOpacity={0.7}>
+            <ArrowLeft size={20} color={Colors.light.text} />
+          </TouchableOpacity>
+          <Text style={styles.navTitle}>Detail Produk</Text>
+          <View style={{ width: 38 }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 }}>
+          <AlertCircle size={40} color={Colors.light.danger} />
+          <Text style={{ fontSize: 16, fontWeight: '800', color: Colors.light.text }}>
+            Produk Tidak Ditemukan
+          </Text>
+          <Text style={{ fontSize: 13, color: Colors.light.textMuted, textAlign: 'center' }}>
+            Produk ini mungkin sudah dihapus atau stok tidak lagi aktif di katalog.
+          </Text>
+          <TouchableOpacity
+            style={{
+              marginTop: 8,
+              backgroundColor: Colors.light.primary,
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 12,
+            }}
+            onPress={() => router.push('/')}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Kembali ke Beranda</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const isOutOfStock = product.stock <= 0;
+  const isDiscounted = product.promoActive && product.promoPrice;
+  const finalPrice = isDiscounted ? product.promoPrice! : product.price;
+
+  const handleAddToCart = () => {
+    if (isOutOfStock) return;
+    setItem(product, qty, shopperNote.trim());
+    showAppAlert({
+      type: 'success',
+      title: cartItem ? 'Keranjang Diperbarui' : 'Berhasil Ditambahkan',
+      message: `${qty}x ${product.name} disimpan di keranjang belanja.`,
+      cancelText: 'Lanjut Belanja',
+      confirmText: 'Lihat Keranjang',
+      onConfirm: () => router.push('/cart' as any),
+    });
+  };
+
+  const handleShare = async () => {
+    try {
+      await Share.share({
+        message: `${product.name} — ${formatRupiah(finalPrice)}/${product.unit} di Baiturrahman Mart! Belanja halal & amanah.`,
+        title: product.name,
+      });
+    } catch {
+      // user cancelled or unsupported
     }
   };
 
@@ -177,52 +268,21 @@ export default function ProductDetailScreen() {
 
           {/* Stock info */}
           <View style={styles.stockRow}>
-            <CheckCircle2 size={14} color={Colors.light.tertiaryContainer} />
-            <Text style={styles.stockText}>
-              Stok Tersedia di Toko ({product.stock} {product.unit})
-            </Text>
-          </View>
-        </View>
-
-        {/* Delivery Mode Selector */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionHeader}>Opsi Pengambilan / Antar</Text>
-          <View style={styles.deliveryOptions}>
-            {/* Express Delivery */}
-            <TouchableOpacity
-              style={[
-                styles.deliveryOption,
-                deliveryMethod === 'express' && styles.deliveryOptionActive,
-              ]}
-              onPress={() => setDeliveryMethod('express')}
-              activeOpacity={0.8}
-            >
-              <View style={styles.optionIconBox}>
-                <Zap size={18} color={deliveryMethod === 'express' ? Colors.light.primary : Colors.light.textMuted} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.optionTitle}>Express 15-30 Menit</Text>
-                <Text style={styles.optionSub}>Diantar kurir langsung ke depan pintu</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* Self Pickup */}
-            <TouchableOpacity
-              style={[
-                styles.deliveryOption,
-                deliveryMethod === 'pickup' && styles.deliveryOptionActive,
-              ]}
-              onPress={() => setDeliveryMethod('pickup')}
-              activeOpacity={0.8}
-            >
-              <View style={styles.optionIconBox}>
-                <Store size={18} color={deliveryMethod === 'pickup' ? Colors.light.primary : Colors.light.textMuted} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.optionTitle}>Ambil Sendiri (Pickup)</Text>
-                <Text style={styles.optionSub}>Disiapkan staf toko, tinggal ambil tanpa antre</Text>
-              </View>
-            </TouchableOpacity>
+            {isOutOfStock ? (
+              <>
+                <AlertCircle size={14} color={Colors.light.danger} />
+                <Text style={[styles.stockText, { color: Colors.light.danger }]}>
+                  Stok Habis Saat Ini
+                </Text>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 size={14} color={Colors.light.tertiaryContainer} />
+                <Text style={styles.stockText}>
+                  Stok Tersedia Online ({product.stock} {product.unit})
+                </Text>
+              </>
+            )}
           </View>
         </View>
 
@@ -269,18 +329,20 @@ export default function ProductDetailScreen() {
       {/* 3. Sticky Bottom Action Bar */}
       <View style={styles.bottomBar}>
         {/* Quantity Stepper */}
-        <View style={styles.stepperContainer}>
+        <View style={[styles.stepperContainer, isOutOfStock && { opacity: 0.45 }]}>
           <TouchableOpacity
             style={styles.stepBtn}
             onPress={() => setQty((prev) => Math.max(1, prev - 1))}
+            disabled={isOutOfStock}
             activeOpacity={0.7}
           >
             <Minus size={16} color={Colors.light.primary} />
           </TouchableOpacity>
-          <Text style={styles.stepText}>{qty}</Text>
+          <Text style={styles.stepText}>{isOutOfStock ? 0 : qty}</Text>
           <TouchableOpacity
             style={styles.stepBtn}
             onPress={() => setQty((prev) => Math.min(product.stock, prev + 1))}
+            disabled={isOutOfStock}
             activeOpacity={0.7}
           >
             <Plus size={16} color={Colors.light.primary} />
@@ -289,13 +351,16 @@ export default function ProductDetailScreen() {
 
         {/* Add to Cart CTA */}
         <TouchableOpacity
-          style={styles.addToCartBtn}
+          style={[styles.addToCartBtn, isOutOfStock && { backgroundColor: '#94A3B8' }]}
           onPress={handleAddToCart}
+          disabled={isOutOfStock}
           activeOpacity={0.85}
         >
           <ShoppingBag size={18} color="#FFF" />
           <Text style={styles.addToCartText}>
-            + Keranjang • {formatRupiah(finalPrice * qty)}
+            {isOutOfStock
+              ? 'Stok Habis'
+              : `${cartItem ? 'Update' : '+ Keranjang'} • ${formatRupiah(finalPrice * qty)}`}
           </Text>
         </TouchableOpacity>
       </View>

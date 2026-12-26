@@ -19,9 +19,12 @@ import {
   Briefcase,
   Navigation,
   AlertTriangle,
+  Trash2,
+  Edit2,
 } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/theme';
 import { useAddressStore } from '@/stores/useAddressStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { showAppAlert } from '@/stores/useAlertStore';
 import {
   calculateDistanceKm,
@@ -48,8 +51,12 @@ export const AddressModal: React.FC<AddressModalProps> = ({
   const selectedId = useAddressStore((state) => state.selectedId);
   const selectAddress = useAddressStore((state) => state.selectAddress);
   const addAddress = useAddressStore((state) => state.addAddress);
+  const updateAddress = useAddressStore((state) => state.updateAddress);
+  const deleteAddress = useAddressStore((state) => state.deleteAddress);
+  const memberId = useAuthStore((state) => state.user.memberId);
 
   const [isAdding, setIsAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [label, setLabel] = useState('Rumah');
   const [recipientName, setRecipientName] = useState('');
   const [phone, setPhone] = useState('');
@@ -87,6 +94,46 @@ export const AddressModal: React.FC<AddressModalProps> = ({
     onClose();
   };
 
+  const resetForm = () => {
+    setIsAdding(false);
+    setEditingId(null);
+    setLabel('Rumah');
+    setRecipientName('');
+    setPhone('');
+    setAddressLine('');
+    setBenchmarkNote('');
+    setLatitude(undefined);
+    setLongitude(undefined);
+    setGpsError(null);
+  };
+
+  const handleStartEdit = (item: typeof addresses[number]) => {
+    setEditingId(item.id);
+    setLabel(item.label || 'Rumah');
+    setRecipientName(item.recipientName || '');
+    setPhone(item.phone || '');
+    setAddressLine(item.addressLine || '');
+    setBenchmarkNote(item.benchmarkNote || '');
+    setLatitude(item.latitude);
+    setLongitude(item.longitude);
+    setGpsError(null);
+    setIsAdding(true);
+  };
+
+  const handleConfirmDelete = (id: string, addrLabel: string) => {
+    showAppAlert({
+      type: 'confirm',
+      title: 'Hapus Alamat?',
+      message: `Hapus alamat "${addrLabel}" dari daftar tersimpan?`,
+      cancelText: 'Batal',
+      confirmText: 'Hapus',
+      destructive: true,
+      onConfirm: () => {
+        deleteAddress(id).catch(() => {});
+      },
+    });
+  };
+
   const handleSaveNew = () => {
     if (!recipientName.trim() || !phone.trim() || !addressLine.trim()) {
       showAppAlert({
@@ -109,25 +156,24 @@ export const AddressModal: React.FC<AddressModalProps> = ({
       return;
     }
 
-    addAddress({
+    const payload = {
       label,
       recipientName: recipientName.trim(),
       phone: phone.trim(),
       addressLine: addressLine.trim(),
-      benchmarkNote: benchmarkNote.trim() || 'Dekat area Masjid Baiturrahman',
+      benchmarkNote: benchmarkNote.trim() || '',
       latitude,
       longitude,
       isPrimary: false,
-    });
+    };
 
-    setIsAdding(false);
-    setRecipientName('');
-    setPhone('');
-    setAddressLine('');
-    setBenchmarkNote('');
-    setLatitude(undefined);
-    setLongitude(undefined);
-    setGpsError(null);
+    if (editingId) {
+      updateAddress(editingId, payload, memberId || undefined);
+    } else {
+      addAddress(payload, memberId || undefined);
+    }
+
+    resetForm();
     onClose();
   };
 
@@ -139,7 +185,11 @@ export const AddressModal: React.FC<AddressModalProps> = ({
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>
-                {isAdding ? 'Tambah Alamat Pengiriman' : 'Pilih Alamat Antar'}
+                {isAdding
+                  ? editingId
+                    ? 'Edit Alamat Pengiriman'
+                    : 'Tambah Alamat Pengiriman'
+                  : 'Pilih Alamat Antar'}
               </Text>
               <Text style={styles.subtitle}>
                 {isAdding
@@ -297,7 +347,7 @@ export const AddressModal: React.FC<AddressModalProps> = ({
                 <View style={styles.formActionRow}>
                   <TouchableOpacity
                     style={styles.cancelBtn}
-                    onPress={() => setIsAdding(false)}
+                    onPress={resetForm}
                     activeOpacity={0.7}
                   >
                     <Text style={styles.cancelBtnText}>Batal</Text>
@@ -307,7 +357,9 @@ export const AddressModal: React.FC<AddressModalProps> = ({
                     onPress={handleSaveNew}
                     activeOpacity={0.85}
                   >
-                    <Text style={styles.saveBtnText}>Simpan & Pakai</Text>
+                    <Text style={styles.saveBtnText}>
+                      {editingId ? 'Simpan Perubahan' : 'Simpan & Pakai'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -388,6 +440,29 @@ export const AddressModal: React.FC<AddressModalProps> = ({
                           </Text>
                         </View>
                       ) : null}
+
+                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 10 }}>
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            handleStartEdit(item);
+                          }}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, backgroundColor: '#F1F5F9', borderRadius: 8 }}
+                        >
+                          <Edit2 size={12} color={Colors.light.primary} />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: Colors.light.primary }}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            handleConfirmDelete(item.id, item.label);
+                          }}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, backgroundColor: '#FEF2F2', borderRadius: 8 }}
+                        >
+                          <Trash2 size={12} color={Colors.light.danger} />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: Colors.light.danger }}>Hapus</Text>
+                        </TouchableOpacity>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}

@@ -4,9 +4,6 @@ import { Category, Product } from '@/types/product';
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL || 'https://ymb-mart.vercel.app';
 
-export const PAYMENT_CLIENT_SECRET =
-  process.env.EXPO_PUBLIC_PAYMENT_SECRET || '';
-
 let mobileAuthToken: string | null = null;
 const orderTokens: Record<string, string> = {};
 
@@ -87,6 +84,18 @@ function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
     isHalal: true,
     isBestSeller: onlineStock > 5,
   };
+}
+
+async function parseJsonSafe(res: Response): Promise<any> {
+  const raw = await res.text();
+  if (!raw || !raw.trim()) {
+    return res.ok ? {} : { error: `HTTP ${res.status}` };
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { error: raw.trim().slice(0, 200) || `HTTP ${res.status}` };
+  }
 }
 
 async function fetchWithTimeout(
@@ -218,6 +227,7 @@ export interface CreateOrderResponse {
   order_token?: string;
   total_amount?: number;
   distance_km?: number;
+  max_delivery_km?: number;
   expires_at?: string;
   message?: string;
   error?: string;
@@ -245,13 +255,14 @@ export async function createMobileOrder(payload: CreateOrderPayload): Promise<Cr
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
       return {
         success: false,
-        error: data.error || `HTTP error ${res.status}`,
+        error: data.error || data.message || `HTTP error ${res.status}`,
         code: data.code,
         distance_km: data.distance_km,
+        max_delivery_km: data.max_delivery_km,
         out_of_stock_item: data.out_of_stock_item,
         available_online: data.available_online,
       };
@@ -262,35 +273,6 @@ export async function createMobileOrder(payload: CreateOrderPayload): Promise<Cr
     return data;
   } catch (err: any) {
     console.warn('[API] createMobileOrder failed:', err);
-    return {
-      success: false,
-      error: err.message || 'Gagal terhubung ke server',
-    };
-  }
-}
-
-export async function payMobileOrder(orderNo: string): Promise<PayOrderResponse> {
-  try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/orders/pay`, 10000, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-Payment-Secret': PAYMENT_CLIENT_SECRET,
-      },
-      body: JSON.stringify({ order_no: orderNo }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      return {
-        success: false,
-        error: data.error || `HTTP error ${res.status}`,
-      };
-    }
-    return data;
-  } catch (err: any) {
-    console.warn('[API] payMobileOrder failed:', err);
     return {
       success: false,
       error: err.message || 'Gagal terhubung ke server',
@@ -312,7 +294,11 @@ export async function cancelMobileOrder(orderNo: string): Promise<{ success: boo
       headers,
       body: JSON.stringify({ order_no: orderNo }),
     });
-    return await res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      return { success: false, error: data.error || data.message || `HTTP ${res.status}` };
+    }
+    return data;
   } catch (err: any) {
     return { success: false, error: err.message || 'Gagal batalkan pesanan' };
   }
@@ -356,7 +342,11 @@ export async function saveCustomerAddress(payload: BackendAddressPayload): Promi
       },
       body: JSON.stringify(payload),
     });
-    return await res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      return { success: false, error: data.error || data.message || `HTTP ${res.status}` };
+    }
+    return data;
   } catch (e: any) {
     console.warn('[API] saveCustomerAddress error:', e);
     return { success: false, error: e.message || 'Gagal menyimpan alamat' };
@@ -369,7 +359,11 @@ export async function deleteCustomerAddress(id: string | number): Promise<{ succ
       method: 'DELETE',
       headers: { Accept: 'application/json' },
     });
-    return await res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      return { success: false, error: data.error || data.message || `HTTP ${res.status}` };
+    }
+    return data;
   } catch (e: any) {
     console.warn('[API] deleteCustomerAddress error:', e);
     return { success: false, error: e.message || 'Gagal menghapus alamat' };
@@ -476,7 +470,7 @@ export async function registerPushToken(
         device_name: deviceName || 'Mobile App',
       }),
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     return { success: res.ok, error: data.error };
   } catch (err: any) {
     return { success: false, error: err.message || 'Network error' };
@@ -490,6 +484,9 @@ export async function fetchStoreDeliveryConfig(): Promise<{
   qrisImageData: string;
   qrisMerchantName: string;
   storePhone: string;
+  courierName: string;
+  courierPhone: string;
+  courierVehicle: string;
 }> {
   const fallback = {
     storeLat: -6.4042,
@@ -498,11 +495,14 @@ export async function fetchStoreDeliveryConfig(): Promise<{
     qrisImageData: '',
     qrisMerchantName: 'Baiturrahman Mart (ShopeePay QRIS)',
     storePhone: '',
+    courierName: 'Kurir Baiturrahman Mart',
+    courierPhone: '',
+    courierVehicle: '',
   };
   try {
     const res = await fetchWithTimeout(`${API_BASE_URL}/api/settings`, 6000);
     if (!res.ok) return fallback;
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     const lat = parseFloat(data?.store_lat);
     const lng = parseFloat(data?.store_lng);
     const maxKm = parseFloat(data?.max_delivery_km);
@@ -516,6 +516,18 @@ export async function fetchStoreDeliveryConfig(): Promise<{
           ? data.qris_merchant_name.trim()
           : fallback.qrisMerchantName,
       storePhone: typeof data?.store_phone === 'string' ? data.store_phone.trim() : '',
+      courierName:
+        typeof data?.courier_name === 'string' && data.courier_name.trim()
+          ? data.courier_name.trim()
+          : fallback.courierName,
+      courierPhone:
+        typeof data?.courier_phone === 'string' && data.courier_phone.trim()
+          ? data.courier_phone.trim()
+          : typeof data?.store_phone === 'string'
+          ? data.store_phone.trim()
+          : '',
+      courierVehicle:
+        typeof data?.courier_vehicle === 'string' ? data.courier_vehicle.trim() : '',
     };
   } catch (err) {
     console.warn('[API] fetchStoreDeliveryConfig fallback:', err);
@@ -543,9 +555,9 @@ export async function confirmMobileOrderTransfer(
         body: JSON.stringify({ order_no: orderNo }),
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { success: false, error: data.error || `HTTP error ${res.status}` };
+      return { success: false, error: data.error || data.message || `HTTP error ${res.status}` };
     }
     return data;
   } catch (err: any) {
@@ -581,6 +593,7 @@ export async function registerMobileMember(payload: {
   phone: string;
   pin: string;
   email?: string;
+  member_id?: string;
 }): Promise<MobileAuthResponse> {
   try {
     const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/register`, 20000, {
@@ -591,7 +604,7 @@ export async function registerMobileMember(payload: {
       },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
       return {
         success: false,
@@ -624,7 +637,7 @@ export async function loginMobileMember(
       },
       body: JSON.stringify({ phone, pin }),
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
       return {
         success: false,
@@ -656,7 +669,53 @@ export async function fetchMobileMemberProfile(
       `${API_BASE_URL}/api/mobile/auth/profile?${params.toString()}`,
       15000
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      return { success: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error' };
+  }
+}
+
+export async function updateMobileProfile(payload: {
+  name: string;
+  email?: string;
+}): Promise<MobileAuthResponse> {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/profile`, 15000, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      return { success: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error' };
+  }
+}
+
+export async function changeMobilePin(payload: {
+  old_pin: string;
+  new_pin: string;
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/auth/change-pin`, 15000, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
       return { success: false, error: data.error || `HTTP ${res.status}` };
     }

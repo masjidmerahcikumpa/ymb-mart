@@ -9,6 +9,7 @@ import * as Updates from 'expo-updates';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAddressStore } from '@/stores/useAddressStore';
 import { useCatalogStore } from '@/stores/useCatalogStore';
+import { useCartStore } from '@/stores/useCartStore';
 import { showAppAlert } from '@/stores/useAlertStore';
 import { AppAlertModal } from '@/components/common/AppAlertModal';
 
@@ -44,6 +45,7 @@ export default function RootLayout() {
   useEffect(() => {
     useAuthStore.getState().hydrateAuth().catch(() => {});
     useAddressStore.getState().hydrateAddresses().catch(() => {});
+    useCartStore.getState().hydrateCart().catch(() => {});
     useCatalogStore
       .getState()
       .hydrateCatalog()

@@ -14,33 +14,28 @@ export interface LeafletMapProps {
   userLat?: number;
   userLng?: number;
   height?: number;
-  // Picker mode callback
   onSelectLocation?: (lat: number, lng: number) => void;
-  // Tracking mode props
   trackingStage?: TrackingStage;
   driverName?: string;
   distanceLabel?: string;
 }
 
-function buildLeafletHtml(props: LeafletMapProps): string {
-  const {
-    mode,
-    storeLat,
-    storeLng,
-    maxDeliveryKm,
-    userLat,
-    userLng,
-    trackingStage = 'preparing',
-    driverName = 'Kurir Masjid',
-    distanceLabel = '',
-  } = props;
-
-  const hasUser = hasValidCoords(userLat, userLng);
-  const initUserLat = hasUser ? userLat! : storeLat;
-  const initUserLng = hasUser ? userLng! : storeLng;
+function buildLeafletHtml(
+  mode: 'picker' | 'tracking',
+  storeLat: number,
+  storeLng: number,
+  maxDeliveryKm: number,
+  initialState: {
+    hasUser: boolean;
+    userLat: number;
+    userLng: number;
+    stage: TrackingStage;
+    driverName: string;
+    distanceLabel: string;
+  }
+): string {
   const radiusMeters = Math.max(100, Math.round(maxDeliveryKm * 1000));
-  const safeDriver = JSON.stringify(driverName);
-  const safeDist = JSON.stringify(distanceLabel);
+  const initJson = JSON.stringify(initialState);
 
   return `<!DOCTYPE html>
 <html>
@@ -58,15 +53,6 @@ function buildLeafletHtml(props: LeafletMapProps): string {
     }
     .pin-store { background: #8B1538; width: 32px; height: 32px; }
     .pin-user { background: #2563EB; width: 32px; height: 32px; }
-    .pin-courier {
-      background: #059669; width: 36px; height: 36px; font-size: 17px;
-      animation: pulse 1.6s infinite;
-    }
-    @keyframes pulse {
-      0% { box-shadow: 0 0 0 0 rgba(5,150,105,0.55); }
-      70% { box-shadow: 0 0 0 12px rgba(5,150,105,0); }
-      100% { box-shadow: 0 0 0 0 rgba(5,150,105,0); }
-    }
     .leaflet-tooltip.stage-tip {
       background: #111827; color: #fff; border: none; border-radius: 8px;
       padding: 4px 8px; font-size: 11px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
@@ -86,20 +72,14 @@ function buildLeafletHtml(props: LeafletMapProps): string {
     (function() {
       var storeLat = ${storeLat};
       var storeLng = ${storeLng};
-      var hasUser = ${hasUser ? 'true' : 'false'};
-      var userLat = ${initUserLat};
-      var userLng = ${initUserLng};
       var mode = ${JSON.stringify(mode)};
-      var stage = ${JSON.stringify(trackingStage)};
-      var driverName = ${safeDriver};
-      var distLabel = ${safeDist};
+      var state = ${initJson};
 
       var map = L.map('map', { zoomControl: true, attributionControl: false }).setView([storeLat, storeLng], 15);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19
       }).addTo(map);
 
-      // Radius circle around store
       L.circle([storeLat, storeLng], {
         radius: ${radiusMeters},
         color: '#8B1538',
@@ -125,6 +105,10 @@ function buildLeafletHtml(props: LeafletMapProps): string {
         iconAnchor: [16, 16]
       });
 
+      var userMarker = null;
+      var routeLine = null;
+      var didFit = false;
+
       function sendCoords(lat, lng) {
         var payload = JSON.stringify({ type: 'coords', lat: lat, lng: lng });
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -134,84 +118,102 @@ function buildLeafletHtml(props: LeafletMapProps): string {
         }
       }
 
-      if (mode === 'picker') {
-        var userMarker = null;
-        function placeUserMarker(lat, lng, emit) {
+      function renderState(next) {
+        if (!next) return;
+        state = next;
+        if (mode === 'picker') {
+          if (state.hasUser) {
+            if (!userMarker) {
+              userMarker = L.marker([state.userLat, state.userLng], { icon: userIcon, draggable: true }).addTo(map);
+              userMarker.on('dragend', function(e) {
+                var pos = e.target.getLatLng();
+                sendCoords(pos.lat, pos.lng);
+              });
+            } else {
+              userMarker.setLatLng([state.userLat, state.userLng]);
+            }
+            if (!didFit) {
+              map.fitBounds([[storeLat, storeLng], [state.userLat, state.userLng]], { padding: [36, 36], maxZoom: 16 });
+              didFit = true;
+            }
+          }
+          return;
+        }
+
+        // Tracking mode — honest store & destination markers (no fake moving midpoint pin)
+        var statusText = state.stage === 'completed'
+          ? 'Tiba / Selesai'
+          : state.stage === 'delivering'
+          ? ('Diantar' + (state.distanceLabel ? ' • ' + state.distanceLabel : ''))
+          : 'Disiapkan di Toko';
+
+        if (state.hasUser) {
           if (!userMarker) {
-            userMarker = L.marker([lat, lng], { icon: userIcon, draggable: true }).addTo(map);
-            userMarker.on('dragend', function(e) {
-              var pos = e.target.getLatLng();
-              sendCoords(pos.lat, pos.lng);
-            });
+            userMarker = L.marker([state.userLat, state.userLng], { icon: userIcon }).addTo(map);
           } else {
-            userMarker.setLatLng([lat, lng]);
+            userMarker.setLatLng([state.userLat, state.userLng]);
           }
-          if (emit) sendCoords(lat, lng);
-        }
+          userMarker.unbindTooltip();
+          storeMarker.unbindTooltip();
 
-        if (hasUser) {
-          placeUserMarker(userLat, userLng, false);
-          map.fitBounds([[storeLat, storeLng], [userLat, userLng]], { padding: [36, 36], maxZoom: 16 });
-        }
-
-        map.on('click', function(e) {
-          placeUserMarker(e.latlng.lat, e.latlng.lng, true);
-        });
-      } else {
-        // Tracking mode
-        if (hasUser) {
-          var homeMarker = L.marker([userLat, userLng], { icon: userIcon }).addTo(map);
-          homeMarker.bindTooltip('Rumah Anda', { direction: 'top', offset: [0, -14] });
-
-          L.polyline([[storeLat, storeLng], [userLat, userLng]], {
-            color: '#8B1538',
-            weight: 3.5,
-            dashArray: '8, 8',
-            opacity: 0.85
-          }).addTo(map);
-
-          var courierLat = storeLat;
-          var courierLng = storeLng;
-          var courierEmoji = '📦';
-          var courierLabel = 'Disiapkan di Toko';
-
-          if (stage === 'delivering') {
-            courierLat = (storeLat + userLat) / 2;
-            courierLng = (storeLng + userLng) / 2;
-            courierEmoji = '🛵';
-            courierLabel = (driverName.split(' ')[0] || 'Kurir') + ' sedang antar' + (distLabel ? ' (' + distLabel + ')' : '');
-          } else if (stage === 'completed') {
-            courierLat = userLat;
-            courierLng = userLng;
-            courierEmoji = '✅';
-            courierLabel = 'Pesanan Tiba / Selesai';
+          if (state.stage === 'completed') {
+            userMarker.bindTooltip(statusText, { permanent: true, direction: 'top', offset: [0, -16], className: 'stage-tip' }).openTooltip();
+            storeMarker.bindTooltip('Baiturrahman Mart', { direction: 'top', offset: [0, -14] });
+          } else {
+            userMarker.bindTooltip('Tujuan Antar', { direction: 'top', offset: [0, -14] });
+            storeMarker.bindTooltip(statusText, { permanent: true, direction: 'top', offset: [0, -16], className: 'stage-tip' }).openTooltip();
           }
 
-          var courierIcon = L.divIcon({
-            className: '',
-            html: '<div class="pin-badge pin-courier">' + courierEmoji + '</div>',
-            iconSize: [36, 36],
-            iconAnchor: [18, 18]
-          });
-          var courierMarker = L.marker([courierLat, courierLng], { icon: courierIcon, zIndexOffset: 1000 }).addTo(map);
-          courierMarker.bindTooltip(courierLabel, {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -18],
-            className: 'stage-tip'
-          }).openTooltip();
+          if (!routeLine) {
+            routeLine = L.polyline([[storeLat, storeLng], [state.userLat, state.userLng]], {
+              color: '#8B1538',
+              weight: 3.5,
+              dashArray: '8, 8',
+              opacity: 0.85
+            }).addTo(map);
+          } else {
+            routeLine.setLatLngs([[storeLat, storeLng], [state.userLat, state.userLng]]);
+          }
 
-          map.fitBounds([[storeLat, storeLng], [userLat, userLng]], { padding: [46, 46], maxZoom: 16 });
+          if (!didFit) {
+            map.fitBounds([[storeLat, storeLng], [state.userLat, state.userLng]], { padding: [46, 46], maxZoom: 16 });
+            didFit = true;
+          }
         } else {
-          var statusText = stage === 'completed' ? '✅ Pesanan Selesai' : stage === 'delivering' ? '🛵 Sedang Diantar' : '📦 Disiapkan di Toko';
-          storeMarker.bindTooltip(statusText, {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -16],
-            className: 'stage-tip'
-          }).openTooltip();
+          storeMarker.unbindTooltip();
+          storeMarker.bindTooltip(statusText, { permanent: true, direction: 'top', offset: [0, -16], className: 'stage-tip' }).openTooltip();
         }
       }
+
+      window.updateMapState = renderState;
+
+      if (mode === 'picker') {
+        map.on('click', function(e) {
+          var lat = e.latlng.lat;
+          var lng = e.latlng.lng;
+          didFit = true;
+          renderState({
+            hasUser: true,
+            userLat: lat,
+            userLng: lng,
+            stage: state.stage,
+            driverName: state.driverName,
+            distanceLabel: state.distanceLabel
+          });
+          sendCoords(lat, lng);
+        });
+      }
+
+      window.addEventListener('message', function(ev) {
+        try {
+          var msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          if (msg && msg.type === 'updateState') {
+            renderState(msg.payload);
+          }
+        } catch (err) {}
+      });
+
+      renderState(state);
     })();
   </script>
 </body>
@@ -219,24 +221,62 @@ function buildLeafletHtml(props: LeafletMapProps): string {
 }
 
 export const LeafletMap: React.FC<LeafletMapProps> = (props) => {
-  const { height = 220, onSelectLocation } = props;
-  const html = useMemo(
-    () => buildLeafletHtml(props),
-    [
-      props.mode,
-      props.storeLat,
-      props.storeLng,
-      props.maxDeliveryKm,
-      props.userLat,
-      props.userLng,
-      props.trackingStage,
-      props.driverName,
-      props.distanceLabel,
-    ]
-  );
+  const {
+    mode,
+    storeLat,
+    storeLng,
+    maxDeliveryKm,
+    userLat,
+    userLng,
+    height = 220,
+    onSelectLocation,
+    trackingStage = 'preparing',
+    driverName = 'Kurir Baiturrahman Mart',
+    distanceLabel = '',
+  } = props;
 
+  const webViewRef = useRef<WebView | null>(null);
+  const iframeRef = useRef<any>(null);
   const onSelectRef = useRef(onSelectLocation);
   onSelectRef.current = onSelectLocation;
+
+  const hasUser = hasValidCoords(userLat, userLng);
+  const currentState = useMemo(
+    () => ({
+      hasUser,
+      userLat: hasUser ? userLat! : storeLat,
+      userLng: hasUser ? userLng! : storeLng,
+      stage: trackingStage,
+      driverName,
+      distanceLabel,
+    }),
+    [hasUser, userLat, userLng, storeLat, storeLng, trackingStage, driverName, distanceLabel]
+  );
+
+  // Build HTML only when map identity (mode, store coords, radius) changes — never reload on marker/stage updates
+  const initialStateRef = useRef(currentState);
+  const html = useMemo(() => {
+    return buildLeafletHtml(mode, storeLat, storeLng, maxDeliveryKm, initialStateRef.current);
+  }, [mode, storeLat, storeLng, maxDeliveryKm]);
+
+  // Push live state updates without reloading the WebView / iframe
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ type: 'updateState', payload: currentState }),
+          '*'
+        );
+      } catch {
+        // ignore cross-origin issues
+      }
+      return;
+    }
+    const serialized = JSON.stringify(currentState);
+    webViewRef.current?.injectJavaScript(
+      `window.updateMapState && window.updateMapState(${serialized}); true;`
+    );
+  }, [currentState]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -269,6 +309,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = (props) => {
     return (
       <View style={[styles.container, { height }]}>
         {React.createElement('iframe', {
+          ref: iframeRef,
           srcDoc: html,
           style: { width: '100%', height: '100%', border: 'none', borderRadius: 12 },
           title: 'Peta Baiturrahman Mart',
@@ -280,6 +321,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = (props) => {
   return (
     <View style={[styles.container, { height }]}>
       <WebView
+        ref={webViewRef}
         originWhitelist={['*']}
         source={{ html }}
         style={styles.webview}

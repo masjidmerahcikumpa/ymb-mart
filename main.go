@@ -615,8 +615,8 @@ func initDB() {
 		payment_reference TEXT DEFAULT '',
 		payment_status TEXT DEFAULT 'unpaid',
 		shopper_notes TEXT DEFAULT '',
-		driver_name TEXT DEFAULT 'Pak Joko (Kurir Kilat Masjid)',
-		driver_phone TEXT DEFAULT '+628123456789',
+		driver_name TEXT DEFAULT 'Kurir Baiturrahman Mart',
+		driver_phone TEXT DEFAULT '',
 		eta_minutes INTEGER DEFAULT 15,
 		expires_at TIMESTAMP,
 		push_token TEXT DEFAULT '',
@@ -731,6 +731,9 @@ func initDB() {
 		"max_delivery_km":     "2",
 		"qris_image_data":     "",
 		"qris_merchant_name":  "Baiturrahman Mart (ShopeePay QRIS)",
+		"courier_name":        "Kurir Baiturrahman Mart",
+		"courier_phone":       "",
+		"courier_vehicle":     "",
 	}
 	for k, v := range settings {
 		db.Exec("INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)", k, v)

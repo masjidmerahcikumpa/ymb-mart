@@ -482,42 +482,42 @@ flowchart TD
 - **Severity**: `P2 Medium`
 - **File Terdampak**: `mobile/src/app/explore.tsx:70`, `mobile/src/app/product/[id].tsx`, `mobile/src/app/cart/index.tsx`, `mobile/src/app/order/history.tsx`, `mobile/src/app/order/tracking.tsx`, `mobile/src/components/common/AddressModal.tsx`, `mobile/src/stores/useCartStore.ts`, `mobile/src/stores/useAddressStore.ts`, `mobile/src/services/api.ts`, `mobile/src/app/index.tsx`, `mobile/src/app/profile.tsx`
 - **Checklist**:
-  - [ ] **Filter Kategori `explore.tsx:70`**: ubah perbandingan ke case-insensitive (`.toLowerCase()`).
-  - [ ] **Detail Produk `product/[id].tsx`**: hapus fallback `MOCK_PRODUCTS[0]`, baca dari `useCatalogStore` (jangan download ulang semua produk + base64), fix bug qty dobel saat add lagi, blokir tombol add jika `stock <= 0`, sambungkan `Share.share`, hapus kontrol mati `deliveryMethod`.
-  - [ ] **Cart & Checkout `cart/index.tsx` + `useCartStore.ts`**: persist keranjang ke `AsyncStorage`, hitung countdown dari `res.expires_at` server + aksi auto-expire, pisahkan tombol `"Bayar Nanti"` vs `"Batalkan Pesanan"`, hapus fallback fake phone `'081234567890'` dan dummy address saat `pickup`.
-  - [ ] **Order Tracking `tracking.tsx`**: tangani status `cancelled`, hentikan polling 10s saat status terminal (`completed`/`cancelled`), perbaiki teks Step 1 (`pending_payment`/`awaiting_verification` bukan "terverifikasi otomatis"), sembunyikan peta/kurir untuk order `pickup`, hapus fallback order/alamat hardcoded, tambah tombol Batalkan (saat `pending_payment`), perbaiki label `LUNAS`.
-  - [ ] **Order History `history.tsx`**: perbaiki `reorderItems` agar membaca item dari order backend (bukan hanya `useCartStore.orders` in-memory), perbaiki badge status aktif (jangan semua `"Sedang Diantar"`), tambah chip filter `cancelled`, perbaiki label `(LUNAS)` di modal invoice.
-  - [ ] **Alamat `AddressModal.tsx`**: sertakan `memberId` saat simpan alamat, tambah UI edit/hapus alamat (`useAddressStore.deleteAddress`), oper `storeConfig` dari `/api/settings` di `index.tsx` & `profile.tsx`.
-  - [ ] **API Resilience `mobile/src/services/api.ts`**: parsing error JSON aman (hindari `SyntaxError` pada plain-text `405`/`502`), teruskan field `out_of_stock_item`/`available_online` dan `max_delivery_km`, pisahkan cache foto base64 dari key tunggal `AsyncStorage` (cegah limit CursorWindow 2MB Android).
+  - [x] **Filter Kategori `explore.tsx:70`**: ubah perbandingan ke case-insensitive (`.toLowerCase()`).
+  - [x] **Detail Produk `product/[id].tsx`**: hapus fallback `MOCK_PRODUCTS[0]`, baca dari `useCatalogStore` (jangan download ulang semua produk + base64), fix bug qty dobel saat add lagi, blokir tombol add jika `stock <= 0`, sambungkan `Share.share`, hapus kontrol mati `deliveryMethod`.
+  - [x] **Cart & Checkout `cart/index.tsx` + `useCartStore.ts`**: persist keranjang ke `AsyncStorage`, hitung countdown dari `res.expires_at` server + aksi auto-expire, pisahkan tombol `"Bayar Nanti"` vs `"Batalkan Pesanan"`, hapus fallback fake phone `'081234567890'` dan dummy address saat `pickup`.
+  - [x] **Order Tracking `tracking.tsx`**: tangani status `cancelled`, hentikan polling 10s saat status terminal (`completed`/`cancelled`), perbaiki teks Step 1 (`pending_payment`/`awaiting_verification` bukan "terverifikasi otomatis"), sembunyikan peta/kurir untuk order `pickup`, hapus fallback order/alamat hardcoded, tambah tombol Batalkan (saat `pending_payment`), perbaiki label `LUNAS`.
+  - [x] **Order History `history.tsx`**: perbaiki `reorderItems` agar membaca item dari order backend (bukan hanya `useCartStore.orders` in-memory), perbaiki badge status aktif (jangan semua `"Sedang Diantar"`), tambah chip filter `cancelled`, perbaiki label `(LUNAS)` di modal invoice.
+  - [x] **Alamat `AddressModal.tsx`**: sertakan `memberId` saat simpan alamat, tambah UI edit/hapus alamat (`useAddressStore.deleteAddress`), oper `storeConfig` dari `/api/settings` di `index.tsx` & `profile.tsx`.
+  - [x] **API Resilience `mobile/src/services/api.ts`**: parsing error JSON aman (hindari `SyntaxError` pada plain-text `405`/`502`), teruskan field `out_of_stock_item`/`available_online` dan `max_delivery_km`, pisahkan cache foto base64 dari key tunggal `AsyncStorage` (cegah limit CursorWindow 2MB Android).
 
 ### `W4-02` Mobile Profile, Scanner & Data Kurir
 - **Severity**: `P2 Medium`
 - **File Terdampak**: `mobile/src/app/profile.tsx`, `mobile/src/components/common/AuthModal.tsx`, `mobile/src/components/common/BarcodeScannerModal.tsx`, `mobile/src/components/common/LeafletMap.tsx`, `main.go:539`, `handlers.go:5000`
 - **Checklist**:
-  - [ ] Panggil `refreshProfile()` saat tab profil fokus.
-  - [ ] Implementasi copy clipboard riil (`expo-clipboard`) untuk Member ID & ganti QR `api.qrserver.com` + barcode statis dengan generator lokal berbasis `user.memberId`.
-  - [ ] Hapus tukar poin palsu lokal (atau sambungkan ke endpoint backend riil) dan sinkronkan label versi app (`1.0.0` vs `2.2.0`).
-  - [ ] Lengkapi `AuthModal.tsx`: auto-switch tab Register saat `PIN_NOT_SET`, field email opsional, alur Lupa/Ganti PIN & Edit Profil.
-  - [ ] Pasang `expo-camera` untuk scan barcode native nyata di `BarcodeScannerModal.tsx` (atau tandai jelas sebagai input manual bila belum dipasang).
-  - [ ] Ganti hardcoded `"Pak Joko (Kurir Kilat Masjid)"`, `"+628123456789"`, `"Honda Vario • B 1234 XYZ"` dengan data dari settings/backend, dan hentikan rebuild WebView HTML berulang + pergerakan titik tengah palsu di `LeafletMap.tsx`.
+  - [x] Panggil `refreshProfile()` saat tab profil fokus.
+  - [x] Implementasi copy clipboard riil (`expo-clipboard`) untuk Member ID & ganti QR `api.qrserver.com` + barcode statis dengan generator lokal berbasis `user.memberId`.
+  - [x] Hapus tukar poin palsu lokal (atau sambungkan ke endpoint backend riil) dan sinkronkan label versi app (`1.0.0` vs `2.2.0`).
+  - [x] Lengkapi `AuthModal.tsx`: auto-switch tab Register saat `PIN_NOT_SET`, field email opsional, alur Lupa/Ganti PIN & Edit Profil.
+  - [x] Pasang `expo-camera` untuk scan barcode native nyata di `BarcodeScannerModal.tsx` (atau tandai jelas sebagai input manual bila belum dipasang).
+  - [x] Ganti hardcoded `"Pak Joko (Kurir Kilat Masjid)"`, `"+628123456789"`, `"Honda Vario • B 1234 XYZ"` dengan data dari settings/backend, dan hentikan rebuild WebView HTML berulang + pergerakan titik tengah palsu di `LeafletMap.tsx`.
 
 ### `W4-03` Aktivasi Expo Push Notifications (Opsional Produksi)
 - **Severity**: `P2 Medium`
 - **File Terdampak**: `mobile/package.json`, `mobile/app.json`, `mobile/src/services/notifications.ts`, `mobile/src/app/cart/index.tsx:249`, `handlers.go:5317, 5376, 5549, 5584, 5761, 6101`
 - **Checklist**:
-  - [ ] Install `expo-notifications` di `mobile/` dan tambahkan plugin + permission `POST_NOTIFICATIONS` di `mobile/app.json`.
-  - [ ] Kirim `{ projectId }` dari `app.json` ke `getExpoPushTokenAsync(...)`.
-  - [ ] Panggil `syncPushTokenWithBackend` saat login dan kirim `push_token` dalam payload `createMobileOrder`.
-  - [ ] Di mode Vercel, kirim request Expo Push secara sinkron dengan timeout pendek (2s) agar tidak terpotong freeze lambda.
+  - [x] Install `expo-notifications` di `mobile/` dan tambahkan plugin + permission `POST_NOTIFICATIONS` di `mobile/app.json`.
+  - [x] Kirim `{ projectId }` dari `app.json` ke `getExpoPushTokenAsync(...)`.
+  - [x] Panggil `syncPushTokenWithBackend` saat login dan kirim `push_token` dalam payload `createMobileOrder`.
+  - [x] Di mode Vercel, kirim request Expo Push secara sinkron dengan timeout pendek (2s) agar tidak terpotong freeze lambda.
 
 ### `W4-04` Pembersihan File Orphan, Duplikat & Dead Code
 - **Severity**: `P3 Cleanup`
 - **File Terdampak**: `baiturrahman-mart-mobile/`, `home-screen.html`, `product-detail.html`, `mobile/`, `frontend/`
 - **Checklist**:
-  - [ ] Hapus folder orphan `baiturrahman-mart-mobile/` (prototipe HTML & dokumen `/api/v1/mobile/*` yang konflik dengan `mobile/`).
-  - [ ] Hapus duplikat identik di root: `home-screen.html` dan `product-detail.html`.
-  - [ ] Hapus dead code & template bawaan Expo di `mobile/`: `animated-icon.tsx`, `animated-icon.web.tsx`, `animated-icon.module.css`, `app-tabs.tsx`, `app-tabs.web.tsx`, `external-link.tsx`, `hint-row.tsx`, `themed-text.tsx`, `themed-view.tsx`, `web-badge.tsx`, `ui/collapsible.tsx`, `hooks/use-color-scheme*.ts`, `hooks/use-theme.ts`, `components/home/FlashSaleSection.tsx`, `constants/mockData.ts`.
-  - [ ] Hapus dependency tidak terpakai `@tanstack/react-query` dari `mobile/package.json`.
+  - [x] Hapus folder orphan `baiturrahman-mart-mobile/` (prototipe HTML & dokumen `/api/v1/mobile/*` yang konflik dengan `mobile/`).
+  - [x] Hapus duplikat identik di root: `home-screen.html` dan `product-detail.html`.
+  - [x] Hapus dead code & template bawaan Expo di `mobile/`: `animated-icon.tsx`, `animated-icon.web.tsx`, `animated-icon.module.css`, `app-tabs.tsx`, `app-tabs.web.tsx`, `external-link.tsx`, `hint-row.tsx`, `themed-text.tsx`, `themed-view.tsx`, `web-badge.tsx`, `ui/collapsible.tsx`, `hooks/use-color-scheme*.ts`, `hooks/use-theme.ts`, `components/home/FlashSaleSection.tsx`, `constants/mockData.ts`.
+  - [x] Hapus dependency tidak terpakai `@tanstack/react-query` dari `mobile/package.json`.
   - [ ] Evaluasi penghapusan legacy `frontend/*.html` (~350KB) setelah seluruh checklist **Wave 3 (`W3-05`)** selesai dan diverifikasi di kasir fisik.
 
 ---

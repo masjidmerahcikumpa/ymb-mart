@@ -35,17 +35,39 @@ import { Colors, Spacing } from '@/constants/theme';
 import { formatRupiah } from '@/utils/currency';
 import { useCartStore, PlacedOrder, OrderStatus } from '@/stores/useCartStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useCatalogStore } from '@/stores/useCatalogStore';
 import { showAppAlert } from '@/stores/useAlertStore';
 import { fetchOrdersHistory, BackendOrder } from '@/services/api';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 
 type FilterTab = 'all' | 'active' | 'completed' | 'cancelled';
 
-function mapBackendOrderToPlacedOrder(bo: BackendOrder): PlacedOrder {
+function getActiveStatusLabel(rawStatus?: string, etaMinutes?: number): string {
+  switch (rawStatus) {
+    case 'pending_payment':
+      return 'Menunggu Bayar';
+    case 'awaiting_verification':
+      return 'Verifikasi QRIS';
+    case 'paid':
+      return 'Dibayar';
+    case 'processing':
+      return 'Disiapkan';
+    case 'ready':
+      return 'Siap Diambil';
+    case 'delivering':
+      return `Sedang Diantar (~${etaMinutes || 15} mnt)`;
+    default:
+      return 'Dalam Proses';
+  }
+}
+
+function mapBackendOrderToPlacedOrder(
+  bo: BackendOrder,
+  catalogMap: Map<number, string>
+): PlacedOrder {
   let status: OrderStatus = 'active';
   if (bo.status === 'completed') status = 'completed';
-  if (bo.status === 'cancelled') status = 'cancelled';
-  if (bo.status === 'pending_payment' || bo.status === 'paid' || bo.status === 'delivering') status = 'active';
+  else if (bo.status === 'cancelled') status = 'cancelled';
 
   return {
     orderId: bo.order_no,
@@ -56,13 +78,15 @@ function mapBackendOrderToPlacedOrder(bo: BackendOrder): PlacedOrder {
     grandTotal: bo.total_amount,
     fulfillment: bo.fulfillment_type || 'delivery',
     paymentMethod: bo.payment_method || 'qris',
+    paymentStatus: bo.payment_status || 'unpaid',
+    rawStatus: bo.status,
     recipientName: bo.customer_name || 'Pelanggan',
     address: bo.address_text || '',
     createdAt: bo.created_at || 'Baru Saja',
     dateStr: bo.created_at ? bo.created_at.split(' ')[0] : 'Hari Ini',
     status,
-    driverName: bo.driver_name || 'Pak Joko (Kurir Kilat Masjid)',
-    driverPhone: bo.driver_phone || '+628123456789',
+    driverName: bo.driver_name || 'Kurir Baiturrahman Mart',
+    driverPhone: bo.driver_phone || '',
     etaMinutes: bo.eta_minutes || 15,
     items: (bo.items || []).map((it) => ({
       product: {
@@ -77,7 +101,7 @@ function mapBackendOrderToPlacedOrder(bo: BackendOrder): PlacedOrder {
         unit: 'pcs',
         barcode: '',
         isHalal: true,
-        imageUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&q=80',
+        imageUrl: catalogMap.get(it.product_id) || '',
       },
       qty: it.qty,
       shopperNote: it.shopper_note,
@@ -91,7 +115,16 @@ export default function OrderHistoryScreen() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const authUser = useAuthStore((state) => state.user);
   const localOrders = useCartStore((state) => state.orders);
-  const reorderItems = useCartStore((state) => state.reorderItems);
+  const reorderFromItems = useCartStore((state) => state.reorderFromItems);
+  const catalogProducts = useCatalogStore((state) => state.products);
+
+  const catalogImageMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const p of catalogProducts) {
+      if (p.imageUrl) map.set(p.id, p.imageUrl);
+    }
+    return map;
+  }, [catalogProducts]);
 
   const [backendOrders, setBackendOrders] = useState<BackendOrder[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -128,11 +161,13 @@ export default function OrderHistoryScreen() {
 
   // Merge backend orders with local store
   const allOrders: PlacedOrder[] = useMemo(() => {
-    const mappedBackend = backendOrders.map(mapBackendOrderToPlacedOrder);
+    const mappedBackend = backendOrders.map((bo) =>
+      mapBackendOrderToPlacedOrder(bo, catalogImageMap)
+    );
     const backendIds = new Set(mappedBackend.map((o) => o.orderId));
     const nonDuplicatedLocal = localOrders.filter((o) => !backendIds.has(o.orderId));
     return [...mappedBackend, ...nonDuplicatedLocal];
-  }, [backendOrders, localOrders]);
+  }, [backendOrders, localOrders, catalogImageMap]);
 
   // Filtered orders list
   const filteredOrders = useMemo(() => {
@@ -142,6 +177,7 @@ export default function OrderHistoryScreen() {
 
   const activeCount = useMemo(() => allOrders.filter((o) => o.status === 'active').length, [allOrders]);
   const completedCount = useMemo(() => allOrders.filter((o) => o.status === 'completed').length, [allOrders]);
+  const cancelledCount = useMemo(() => allOrders.filter((o) => o.status === 'cancelled').length, [allOrders]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -156,11 +192,28 @@ export default function OrderHistoryScreen() {
   };
 
   const handleReorder = (order: PlacedOrder) => {
-    reorderItems(order.orderId);
+    const res = reorderFromItems(
+      order.items.map((it) => ({
+        product_id: it.product.id,
+        product_name: it.product.name,
+        price: it.product.price,
+        qty: it.qty,
+        shopper_note: it.shopperNote,
+      })),
+      catalogProducts
+    );
+    if (res.added === 0) {
+      showAppAlert({
+        type: 'warning',
+        title: 'Stok Belum Tersedia',
+        message: 'Produk dari pesanan ini sedang habis atau tidak lagi aktif di katalog.',
+      });
+      return;
+    }
     showAppAlert({
       type: 'success',
       title: 'Dimasukkan ke Keranjang',
-      message: `${order.items.length} jenis produk dari pesanan #${order.orderId} telah dimasukkan ke keranjang belanja Anda.`,
+      message: `${res.added} produk dari pesanan #${order.orderId} ditambahkan${res.skipped > 0 ? ` (${res.skipped} produk stok habis dilewati)` : ''}.`,
       cancelText: 'Lanjut Nanti',
       confirmText: 'Buka Keranjang',
       onConfirm: () => router.push('/cart' as any),
@@ -220,6 +273,16 @@ export default function OrderHistoryScreen() {
           >
             <Text style={[styles.filterChipText, activeTab === 'completed' && styles.filterChipTextActive]}>
               Selesai ({completedCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterChip, activeTab === 'cancelled' && styles.filterChipActive]}
+            onPress={() => setActiveTab('cancelled')}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.filterChipText, activeTab === 'cancelled' && styles.filterChipTextActive]}>
+              Dibatalkan ({cancelledCount})
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -288,7 +351,7 @@ export default function OrderHistoryScreen() {
                     <View style={styles.statusActiveBadge}>
                       <View style={styles.pulseDot} />
                       <Text style={styles.statusActiveText}>
-                        Sedang Diantar (~{order.etaMinutes || 12} mnt)
+                        {getActiveStatusLabel(order.rawStatus, order.etaMinutes)}
                       </Text>
                     </View>
                   ) : order.status === 'completed' ? (
@@ -449,7 +512,14 @@ export default function OrderHistoryScreen() {
                   <View style={styles.invoiceMetaRow}>
                     <Text style={styles.invoiceMetaKey}>Metode Pembayaran</Text>
                     <Text style={styles.invoiceMetaVal}>
-                      {selectedInvoiceOrder.paymentMethod.toUpperCase()} (LUNAS)
+                      {selectedInvoiceOrder.paymentMethod.toUpperCase()}{' '}
+                      {selectedInvoiceOrder.status === 'cancelled'
+                        ? '(DIBATALKAN)'
+                        : selectedInvoiceOrder.paymentStatus === 'paid'
+                        ? '(LUNAS)'
+                        : selectedInvoiceOrder.rawStatus === 'awaiting_verification'
+                        ? '(VERIFIKASI)'
+                        : '(BELUM BAYAR)'}
                     </Text>
                   </View>
                   <View style={styles.invoiceMetaRow}>

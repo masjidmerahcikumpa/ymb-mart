@@ -36,6 +36,7 @@ import { showAppAlert } from '@/stores/useAlertStore';
 import {
   fetchOrderDetails,
   fetchStoreDeliveryConfig,
+  cancelMobileOrder,
   BackendOrder,
 } from '@/services/api';
 import {
@@ -62,23 +63,35 @@ export default function OrderTrackingScreen() {
   }, [id, getOrderById, rawLastOrder]);
   const items = useCartStore((state) => state.items);
 
-  const orderId =
-    (typeof id === 'string' && id) ||
-    lastOrder?.orderId ||
-    'YMB-20261002-881';
+  const orderId = (typeof id === 'string' && id) || lastOrder?.orderId || '';
 
   // Live Backend State
   const [backendOrder, setBackendOrder] = useState<BackendOrder | null>(null);
   const [isLoadingOrder, setIsLoadingOrder] = useState(false);
-  const [storeConfig, setStoreConfig] = useState<StoreDeliveryConfig>(
-    DEFAULT_STORE_DELIVERY_CONFIG
-  );
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [storeConfig, setStoreConfig] = useState<
+    StoreDeliveryConfig & { courierName: string; courierPhone: string; courierVehicle: string }
+  >({
+    ...DEFAULT_STORE_DELIVERY_CONFIG,
+    courierName: 'Kurir Baiturrahman Mart',
+    courierPhone: '',
+    courierVehicle: '',
+  });
   const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
 
   useEffect(() => {
     let mounted = true;
     fetchStoreDeliveryConfig().then((cfg) => {
-      if (mounted) setStoreConfig(cfg);
+      if (mounted) {
+        setStoreConfig({
+          storeLat: cfg.storeLat,
+          storeLng: cfg.storeLng,
+          maxDeliveryKm: cfg.maxDeliveryKm,
+          courierName: cfg.courierName || 'Kurir Baiturrahman Mart',
+          courierPhone: cfg.courierPhone || cfg.storePhone || '',
+          courierVehicle: cfg.courierVehicle || '',
+        });
+      }
     });
     return () => {
       mounted = false;
@@ -86,27 +99,44 @@ export default function OrderTrackingScreen() {
   }, []);
 
   const loadOrder = useCallback(async () => {
-    if (!orderId) return;
+    if (!orderId) return null;
     try {
       const data = await fetchOrderDetails(orderId);
       if (data) {
         setBackendOrder(data);
       }
+      return data;
     } catch (err) {
       console.warn('Error fetching order tracking:', err);
+      return null;
     }
   }, [orderId]);
 
+  const orderStatus =
+    backendOrder?.status ||
+    lastOrder?.rawStatus ||
+    (lastOrder?.status === 'cancelled'
+      ? 'cancelled'
+      : lastOrder?.status === 'completed'
+      ? 'completed'
+      : 'pending_payment');
+
+  const isTerminalStatus = orderStatus === 'completed' || orderStatus === 'cancelled';
+
   useEffect(() => {
+    if (!orderId) return;
     setIsLoadingOrder(true);
     loadOrder().finally(() => setIsLoadingOrder(false));
+  }, [orderId, loadOrder]);
 
-    // Poll status every 10 seconds if order not yet completed or cancelled
+  useEffect(() => {
+    if (!orderId || isTerminalStatus) return;
+    // Poll status every 10 seconds only while order is non-terminal
     const timer = setInterval(() => {
       loadOrder();
     }, 10000);
     return () => clearInterval(timer);
-  }, [loadOrder]);
+  }, [orderId, isTerminalStatus, loadOrder]);
 
   const cartItems: CartItem[] = useMemo(() => {
     if (lastOrder && lastOrder.items.length > 0) {
@@ -115,20 +145,24 @@ export default function OrderTrackingScreen() {
     return Object.values(items);
   }, [lastOrder, items]);
 
-  // Derived step & courier info
-  const orderStatus = backendOrder?.status || (lastOrder?.status === 'active' ? 'delivering' : 'completed');
+  const fulfillmentType = backendOrder?.fulfillment_type || lastOrder?.fulfillment || 'delivery';
+  const isPickup = fulfillmentType === 'pickup';
+  const isCancelled = orderStatus === 'cancelled';
+  const paymentStatus = backendOrder?.payment_status || lastOrder?.paymentStatus || 'unpaid';
 
   const activeStep = useMemo(() => {
     if (orderStatus === 'pending_payment' || orderStatus === 'awaiting_verification') return 1;
     if (orderStatus === 'paid' || orderStatus === 'processing' || orderStatus === 'ready') return 2;
     if (orderStatus === 'delivering') return 3;
     if (orderStatus === 'completed') return 4;
-    return 2;
+    return 0;
   }, [orderStatus]);
 
-  const driverName = backendOrder?.driver_name || lastOrder?.driverName || 'Pak Joko (Kurir Kilat Masjid)';
-  const driverPhone = backendOrder?.driver_phone || lastOrder?.driverPhone || '+628123456789';
-  const etaMinutes = backendOrder?.eta_minutes ?? 12;
+  const driverName =
+    backendOrder?.driver_name || lastOrder?.driverName || storeConfig.courierName || 'Kurir Baiturrahman Mart';
+  const driverPhone =
+    backendOrder?.driver_phone || lastOrder?.driverPhone || storeConfig.courierPhone || '';
+  const etaMinutes = backendOrder?.eta_minutes ?? lastOrder?.etaMinutes ?? 15;
 
   const destLat = hasValidCoords(backendOrder?.delivery_lat, backendOrder?.delivery_lng)
     ? backendOrder?.delivery_lat
@@ -152,7 +186,49 @@ export default function OrderTrackingScreen() {
 
   const [showReceipt, setShowReceipt] = useState(false);
 
+  const handleCancelPendingOrder = () => {
+    if (!orderId || orderStatus !== 'pending_payment') return;
+    showAppAlert({
+      type: 'confirm',
+      title: 'Batalkan Pesanan?',
+      message: `Pesanan #${orderId} akan dibatalkan dan alokasi stok dikembalikan.`,
+      cancelText: 'Kembali',
+      confirmText: 'Ya, Batalkan',
+      destructive: true,
+      onConfirm: async () => {
+        setIsCancelling(true);
+        try {
+          const res = await cancelMobileOrder(orderId);
+          if (res.success) {
+            await loadOrder();
+            showAppAlert({
+              type: 'info',
+              title: 'Pesanan Dibatalkan',
+              message: 'Pesanan Anda telah berhasil dibatalkan.',
+            });
+          } else {
+            showAppAlert({
+              type: 'error',
+              title: 'Gagal Membatalkan',
+              message: res.error || 'Pesanan tidak dapat dibatalkan saat ini.',
+            });
+          }
+        } finally {
+          setIsCancelling(false);
+        }
+      },
+    });
+  };
+
   const handleCallCourier = () => {
+    if (!driverPhone) {
+      showAppAlert({
+        type: 'info',
+        title: 'Nomor Kurir Belum Tersedia',
+        message: 'Nomor telepon kurir/toko belum diatur di Pengaturan Admin POS.',
+      });
+      return;
+    }
     const cleanPhone = driverPhone.replace(/[^0-9]/g, '');
     showAppAlert({
       type: 'confirm',
@@ -165,6 +241,14 @@ export default function OrderTrackingScreen() {
   };
 
   const handleWhatsAppCourier = () => {
+    if (!driverPhone) {
+      showAppAlert({
+        type: 'info',
+        title: 'Nomor Kurir Belum Tersedia',
+        message: 'Nomor WhatsApp kurir/toko belum diatur di Pengaturan Admin POS.',
+      });
+      return;
+    }
     let cleanPhone = driverPhone.replace(/[^0-9]/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.slice(1);
     const msg = `Halo ${driverName}, saya pemesan pesanan #${orderId} di Baiturrahman Mart.`;
@@ -176,6 +260,38 @@ export default function OrderTrackingScreen() {
       });
     });
   };
+
+  if (!orderId || (!isLoadingOrder && !backendOrder && !lastOrder)) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <View style={styles.navBar}>
+          <TouchableOpacity style={styles.navBtn} onPress={() => router.push('/')} activeOpacity={0.7}>
+            <ArrowLeft size={20} color={Colors.light.text} />
+          </TouchableOpacity>
+          <Text style={styles.navTitle}>Lacak Pesanan</Text>
+          <View style={{ width: 38 }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 }}>
+          <Receipt size={40} color={Colors.light.textMuted} />
+          <Text style={{ fontSize: 15, fontWeight: '800', color: Colors.light.text }}>
+            Pesanan Tidak Ditemukan
+          </Text>
+          <Text style={{ fontSize: 12, color: Colors.light.textMuted, textAlign: 'center' }}>
+            {orderId
+              ? `Detail pesanan #${orderId} tidak dapat dimuat. Pastikan Anda sudah masuk akun member.`
+              : 'Belum ada pesanan aktif yang dipilih.'}
+          </Text>
+          <TouchableOpacity
+            style={{ marginTop: 8, backgroundColor: Colors.light.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 }}
+            onPress={() => router.push('/order/history' as any)}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Lihat Riwayat Pesanan</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -217,193 +333,287 @@ export default function OrderTrackingScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 🗺️ Leaflet.js OpenStreetMap Tracking Card */}
-        <View style={styles.mapCard}>
-          <LeafletMap
-            mode="tracking"
-            storeLat={storeConfig.storeLat}
-            storeLng={storeConfig.storeLng}
-            maxDeliveryKm={storeConfig.maxDeliveryKm}
-            userLat={destLat}
-            userLng={destLng}
-            height={230}
-            trackingStage={trackingStage}
-            driverName={driverName}
-            distanceLabel={distanceLabel}
-          />
-
-          {/* Express Guarantee & Status Stage Summary */}
-          <View style={styles.mapFooter}>
-            <View style={styles.expressTag}>
-              <Zap size={13} color={Colors.light.secondary} fill={Colors.light.secondary} />
-              <Text style={styles.expressTagText}>
-                {trackingStage === 'completed'
-                  ? 'Pesanan Selesai • Diterima di Tujuan'
-                  : trackingStage === 'delivering'
-                  ? `Sedang Diantar Kurir${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`
-                  : `Sedang Disiapkan di Toko${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`}
+        {/* Cancelled Banner */}
+        {isCancelled && (
+          <View style={[styles.etaCard, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: '#991B1B' }}>
+                Pesanan Dibatalkan
+              </Text>
+              <Text style={{ fontSize: 12, color: '#B91C1C', marginTop: 2 }}>
+                Pesanan ini telah dibatalkan (oleh pembeli, kasir, atau batas waktu pembayaran habis).
               </Text>
             </View>
           </View>
-        </View>
+        )}
 
-        {/* ⏱️ ETA Arrival Banner */}
-        <View style={styles.etaCard}>
-          <View style={styles.etaLeft}>
-            <View style={styles.etaClockCircle}>
-              <Clock size={22} color={Colors.light.primary} />
-            </View>
-            <View>
-              <Text style={styles.etaTitle}>
-                {activeStep === 4 ? 'Pesanan Selesai' : activeStep === 3 ? 'Estimasi Tiba Dalam' : 'Status Pengiriman'}
-              </Text>
-              <Text style={styles.etaTime}>
-                {activeStep === 4
-                  ? 'Sudah Diterima'
-                  : activeStep === 3
-                  ? `${etaMinutes} Menit Lagi`
-                  : orderStatus === 'awaiting_verification'
-                  ? 'Kasir Cek QRIS Shopee'
-                  : 'Sedang Disiapkan Toko'}
-              </Text>
-            </View>
-          </View>
-          <View style={[
-            styles.etaStatusPill,
-            activeStep === 4 && { backgroundColor: '#E8F5E9' },
-            activeStep <= 2 && { backgroundColor: '#FFF3E0' },
-          ]}>
-            <Text style={[
-              styles.etaStatusText,
-              activeStep === 4 && { color: '#059669' },
-              activeStep <= 2 && { color: '#D97706' },
-            ]}>
-              {activeStep === 4
-                ? 'Selesai'
-                : activeStep === 3
-                ? 'Di Jalan'
-                : activeStep === 2
-                ? 'Disiapkan'
-                : orderStatus === 'awaiting_verification'
-                ? 'Verifikasi QRIS'
-                : 'Menunggu'}
-            </Text>
-          </View>
-        </View>
-
-        {/* 🛵 Courier Profile & Quick Actions */}
-        <View style={styles.courierCard}>
-          <View style={styles.courierHeader}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarEmoji}>👨‍💼</Text>
-            </View>
-            <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-              <View style={styles.courierNameRow}>
-                <Text style={styles.courierName}>{driverName}</Text>
-                <View style={styles.badgeVerified}>
-                  <Text style={styles.badgeVerifiedText}>KURIR RESMI</Text>
-                </View>
+        {/* Pickup Info Card (when fulfillment is pickup and not cancelled) */}
+        {!isCancelled && isPickup && (
+          <View style={[styles.etaCard, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+            <View style={styles.etaLeft}>
+              <View style={[styles.etaClockCircle, { backgroundColor: '#FEF3C7' }]}>
+                <Store size={22} color="#B45309" />
               </View>
-              <Text style={styles.vehicleInfo}>Honda Vario • B 1234 XYZ</Text>
-              <Text style={styles.ratingText}>⭐ 4.9 • Pengantaran Amanah & Cepat</Text>
+              <View>
+                <Text style={styles.etaTitle}>Ambil di Toko (Pickup)</Text>
+                <Text style={[styles.etaTime, { color: '#92400E' }]}>
+                  {orderStatus === 'ready'
+                    ? 'Siap Diambil di Kasir'
+                    : orderStatus === 'completed'
+                    ? 'Sudah Diambil'
+                    : orderStatus === 'awaiting_verification'
+                    ? 'Menunggu Verifikasi QRIS'
+                    : orderStatus === 'pending_payment'
+                    ? 'Menunggu Pembayaran'
+                    : 'Sedang Disiapkan Staf'}
+                </Text>
+              </View>
             </View>
           </View>
+        )}
 
-          {/* Action Buttons: Chat WA & Call */}
-          <View style={styles.courierActionsRow}>
-            <TouchableOpacity
-              style={styles.chatBtn}
-              onPress={handleWhatsAppCourier}
-              activeOpacity={0.8}
-            >
-              <MessageCircle size={16} color="#059669" />
-              <Text style={styles.chatBtnText}>Chat WhatsApp</Text>
-            </TouchableOpacity>
+        {/* 🗺️ Leaflet.js OpenStreetMap Tracking Card (delivery only, non-cancelled) */}
+        {!isCancelled && !isPickup && (
+          <View style={styles.mapCard}>
+            <LeafletMap
+              mode="tracking"
+              storeLat={storeConfig.storeLat}
+              storeLng={storeConfig.storeLng}
+              maxDeliveryKm={storeConfig.maxDeliveryKm}
+              userLat={destLat}
+              userLng={destLng}
+              height={230}
+              trackingStage={trackingStage}
+              driverName={driverName}
+              distanceLabel={distanceLabel}
+            />
 
-            <TouchableOpacity
-              style={styles.callBtn}
-              onPress={handleCallCourier}
-              activeOpacity={0.8}
-            >
-              <Phone size={16} color={Colors.light.primary} />
-              <Text style={styles.callBtnText}>Telepon</Text>
-            </TouchableOpacity>
+            {/* Express Guarantee & Status Stage Summary */}
+            <View style={styles.mapFooter}>
+              <View style={styles.expressTag}>
+                <Zap size={13} color={Colors.light.secondary} fill={Colors.light.secondary} />
+                <Text style={styles.expressTagText}>
+                  {trackingStage === 'completed'
+                    ? 'Pesanan Selesai • Diterima di Tujuan'
+                    : trackingStage === 'delivering'
+                    ? `Sedang Diantar Kurir${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`
+                    : `Sedang Disiapkan di Toko${distanceLabel ? ` • Jarak ${distanceLabel}` : ''}`}
+                </Text>
+              </View>
+            </View>
           </View>
-        </View>
+        )}
+
+        {/* ⏱️ ETA Arrival Banner (delivery only, non-cancelled) */}
+        {!isCancelled && !isPickup && (
+          <View style={styles.etaCard}>
+            <View style={styles.etaLeft}>
+              <View style={styles.etaClockCircle}>
+                <Clock size={22} color={Colors.light.primary} />
+              </View>
+              <View>
+                <Text style={styles.etaTitle}>
+                  {activeStep === 4 ? 'Pesanan Selesai' : activeStep === 3 ? 'Estimasi Tiba Dalam' : 'Status Pengiriman'}
+                </Text>
+                <Text style={styles.etaTime}>
+                  {activeStep === 4
+                    ? 'Sudah Diterima'
+                    : activeStep === 3
+                    ? `${etaMinutes} Menit Lagi`
+                    : orderStatus === 'awaiting_verification'
+                    ? 'Kasir Cek QRIS Shopee'
+                    : orderStatus === 'pending_payment'
+                    ? 'Menunggu Pembayaran QRIS'
+                    : 'Sedang Disiapkan Toko'}
+                </Text>
+              </View>
+            </View>
+            <View style={[
+              styles.etaStatusPill,
+              activeStep === 4 && { backgroundColor: '#E8F5E9' },
+              activeStep <= 2 && { backgroundColor: '#FFF3E0' },
+            ]}>
+              <Text style={[
+                styles.etaStatusText,
+                activeStep === 4 && { color: '#059669' },
+                activeStep <= 2 && { color: '#D97706' },
+              ]}>
+                {activeStep === 4
+                  ? 'Selesai'
+                  : activeStep === 3
+                  ? 'Di Jalan'
+                  : activeStep === 2
+                  ? 'Disiapkan'
+                  : orderStatus === 'awaiting_verification'
+                  ? 'Verifikasi QRIS'
+                  : 'Menunggu'}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* 🛵 Courier Profile & Quick Actions (delivery only, non-cancelled) */}
+        {!isCancelled && !isPickup && (
+          <View style={styles.courierCard}>
+            <View style={styles.courierHeader}>
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarEmoji}>👨‍💼</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: Spacing.sm }}>
+                <View style={styles.courierNameRow}>
+                  <Text style={styles.courierName}>{driverName}</Text>
+                  <View style={styles.badgeVerified}>
+                    <Text style={styles.badgeVerifiedText}>KURIR RESMI</Text>
+                  </View>
+                </View>
+                {storeConfig.courierVehicle ? (
+                  <Text style={styles.vehicleInfo}>{storeConfig.courierVehicle}</Text>
+                ) : null}
+                <Text style={styles.ratingText}>Pengantaran Amanah & Cepat Baiturrahman Mart</Text>
+              </View>
+            </View>
+
+            {/* Action Buttons: Chat WA & Call */}
+            <View style={styles.courierActionsRow}>
+              <TouchableOpacity
+                style={styles.chatBtn}
+                onPress={handleWhatsAppCourier}
+                activeOpacity={0.8}
+              >
+                <MessageCircle size={16} color="#059669" />
+                <Text style={styles.chatBtnText}>Chat WhatsApp</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.callBtn}
+                onPress={handleCallCourier}
+                activeOpacity={0.8}
+              >
+                <Phone size={16} color={Colors.light.primary} />
+                <Text style={styles.callBtnText}>Telepon</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* 📋 Order Progress Stepper (Timeline) */}
-        <View style={styles.stepperCard}>
-          <Text style={styles.sectionTitle}>Status Perjalanan Pesanan</Text>
+        {!isCancelled && (
+          <View style={styles.stepperCard}>
+            <Text style={styles.sectionTitle}>Status Perjalanan Pesanan</Text>
 
-          <View style={styles.timeline}>
-            {/* Step 1: Diterima */}
-            <View style={styles.stepRow}>
-              <View style={styles.stepIndicatorCol}>
-                <View style={[styles.stepDot, activeStep >= 1 ? styles.stepDotDone : undefined]}>
-                  <CheckCircle2 size={14} color="#FFF" />
+            <View style={styles.timeline}>
+              {/* Step 1: Diterima */}
+              <View style={styles.stepRow}>
+                <View style={styles.stepIndicatorCol}>
+                  <View style={[styles.stepDot, activeStep >= 1 ? styles.stepDotDone : undefined]}>
+                    <CheckCircle2 size={14} color="#FFF" />
+                  </View>
+                  <View style={[styles.stepLine, activeStep >= 2 ? styles.stepLineDone : undefined]} />
                 </View>
-                <View style={[styles.stepLine, activeStep >= 2 ? styles.stepLineDone : undefined]} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={activeStep >= 1 ? styles.stepTitleDone : styles.stepTitlePending}>Pesanan Diterima</Text>
-                <Text style={styles.stepSub}>Pembayaran QRIS telah terverifikasi otomatis</Text>
-              </View>
-            </View>
-
-            {/* Step 2: Dikemas Personal Shopper */}
-            <View style={styles.stepRow}>
-              <View style={styles.stepIndicatorCol}>
-                <View style={[
-                  styles.stepDot,
-                  activeStep > 2 ? styles.stepDotDone : activeStep === 2 ? styles.stepDotActive : undefined
-                ]}>
-                  {activeStep > 2 ? <CheckCircle2 size={14} color="#FFF" /> : <Text style={{ fontSize: 10 }}>📦</Text>}
-                </View>
-                <View style={[styles.stepLine, activeStep >= 3 ? styles.stepLineDone : undefined]} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={activeStep > 2 ? styles.stepTitleDone : activeStep === 2 ? styles.stepTitleActive : styles.stepTitlePending}>
-                  Sedang Dikemas Personal Shopper
-                </Text>
-                <Text style={styles.stepSub}>Staf toko memilihkan barang segar sesuai catatan belanja</Text>
-              </View>
-            </View>
-
-            {/* Step 3: Kurir Menuju Lokasi */}
-            <View style={styles.stepRow}>
-              <View style={styles.stepIndicatorCol}>
-                <View style={[
-                  styles.stepDot,
-                  activeStep > 3 ? styles.stepDotDone : activeStep === 3 ? styles.stepDotActive : undefined
-                ]}>
-                  {activeStep > 3 ? <CheckCircle2 size={14} color="#FFF" /> : <Text style={{ fontSize: 10 }}>🛵</Text>}
-                </View>
-                <View style={[styles.stepLine, activeStep >= 4 ? styles.stepLineDone : undefined]} />
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={activeStep > 3 ? styles.stepTitleDone : activeStep === 3 ? styles.stepTitleActive : styles.stepTitlePending}>
-                  Kurir Sedang Menuju Lokasimu
-                </Text>
-                <Text style={activeStep === 3 ? styles.stepSubActive : styles.stepSub}>
-                  {driverName} sedang meluncur ke alamat tujuan
-                </Text>
-              </View>
-            </View>
-
-            {/* Step 4: Selesai */}
-            <View style={styles.stepRow}>
-              <View style={styles.stepIndicatorCol}>
-                <View style={[styles.stepDot, activeStep === 4 ? styles.stepDotDone : undefined]}>
-                  {activeStep === 4 ? <CheckCircle2 size={14} color="#FFF" /> : <View style={styles.dotInner} />}
+                <View style={styles.stepContent}>
+                  <Text style={activeStep >= 1 ? styles.stepTitleDone : styles.stepTitlePending}>
+                    {orderStatus === 'pending_payment'
+                      ? 'Menunggu Pembayaran QRIS'
+                      : orderStatus === 'awaiting_verification'
+                      ? 'Menunggu Verifikasi Kasir'
+                      : 'Pesanan Diterima & Lunas'}
+                  </Text>
+                  <Text style={styles.stepSub}>
+                    {orderStatus === 'pending_payment'
+                      ? 'Silakan selesaikan pembayaran QRIS sebelum batas waktu 15 menit'
+                      : orderStatus === 'awaiting_verification'
+                      ? 'Kasir sedang memeriksa mutasi QRIS masuk Anda'
+                      : 'Pembayaran QRIS telah diverifikasi oleh kasir toko'}
+                  </Text>
                 </View>
               </View>
-              <View style={styles.stepContent}>
-                <Text style={activeStep === 4 ? styles.stepTitleDone : styles.stepTitlePending}>Pesanan Tiba & Selesai</Text>
-                <Text style={styles.stepSub}>Pesanan telah diterima oleh pembeli</Text>
+
+              {/* Step 2: Dikemas Personal Shopper */}
+              <View style={styles.stepRow}>
+                <View style={styles.stepIndicatorCol}>
+                  <View style={[
+                    styles.stepDot,
+                    activeStep > 2 ? styles.stepDotDone : activeStep === 2 ? styles.stepDotActive : undefined
+                  ]}>
+                    {activeStep > 2 ? <CheckCircle2 size={14} color="#FFF" /> : <Text style={{ fontSize: 10 }}>📦</Text>}
+                  </View>
+                  <View style={[styles.stepLine, activeStep >= 3 ? styles.stepLineDone : undefined]} />
+                </View>
+                <View style={styles.stepContent}>
+                  <Text style={activeStep > 2 ? styles.stepTitleDone : activeStep === 2 ? styles.stepTitleActive : styles.stepTitlePending}>
+                    {orderStatus === 'ready' ? 'Siap Diambil di Kasir Toko' : 'Sedang Dikemas Personal Shopper'}
+                  </Text>
+                  <Text style={styles.stepSub}>
+                    {orderStatus === 'ready'
+                      ? 'Silakan tunjukkan nomor pesanan ke kasir Baiturrahman Mart'
+                      : 'Staf toko memilihkan barang segar sesuai catatan belanja'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Step 3: Kurir Menuju Lokasi (delivery only) */}
+              {!isPickup && (
+                <View style={styles.stepRow}>
+                  <View style={styles.stepIndicatorCol}>
+                    <View style={[
+                      styles.stepDot,
+                      activeStep > 3 ? styles.stepDotDone : activeStep === 3 ? styles.stepDotActive : undefined
+                    ]}>
+                      {activeStep > 3 ? <CheckCircle2 size={14} color="#FFF" /> : <Text style={{ fontSize: 10 }}>🛵</Text>}
+                    </View>
+                    <View style={[styles.stepLine, activeStep >= 4 ? styles.stepLineDone : undefined]} />
+                  </View>
+                  <View style={styles.stepContent}>
+                    <Text style={activeStep > 3 ? styles.stepTitleDone : activeStep === 3 ? styles.stepTitleActive : styles.stepTitlePending}>
+                      Kurir Sedang Menuju Lokasimu
+                    </Text>
+                    <Text style={activeStep === 3 ? styles.stepSubActive : styles.stepSub}>
+                      {driverName} sedang meluncur ke alamat tujuan
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Step 4: Selesai */}
+              <View style={styles.stepRow}>
+                <View style={styles.stepIndicatorCol}>
+                  <View style={[styles.stepDot, activeStep === 4 ? styles.stepDotDone : undefined]}>
+                    {activeStep === 4 ? <CheckCircle2 size={14} color="#FFF" /> : <View style={styles.dotInner} />}
+                  </View>
+                </View>
+                <View style={styles.stepContent}>
+                  <Text style={activeStep === 4 ? styles.stepTitleDone : styles.stepTitlePending}>
+                    {isPickup ? 'Pesanan Diambil & Selesai' : 'Pesanan Tiba & Selesai'}
+                  </Text>
+                  <Text style={styles.stepSub}>Pesanan telah diterima oleh pembeli</Text>
+                </View>
               </View>
             </View>
           </View>
-        </View>
+        )}
+
+        {/* Cancel button when pending_payment */}
+        {orderStatus === 'pending_payment' && (
+          <View style={{ paddingHorizontal: Spacing.lg, marginTop: 8 }}>
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#FEF2F2',
+                borderWidth: 1,
+                borderColor: '#FECACA',
+                borderRadius: 14,
+                paddingVertical: 12,
+                alignItems: 'center',
+              }}
+              onPress={handleCancelPendingOrder}
+              disabled={isCancelling}
+              activeOpacity={0.8}
+            >
+              <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 13 }}>
+                {isCancelling ? 'Membatalkan...' : 'Batalkan Pesanan'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* 🧾 Order Items Receipt Accordion */}
         <View style={styles.receiptCard}>
@@ -504,17 +714,41 @@ export default function OrderTrackingScreen() {
 
               <View style={styles.receiptTotalRow}>
                 <Text style={styles.receiptTotalLabel}>Status Pembayaran</Text>
-                <View style={styles.paidBadge}>
-                  <Text style={styles.paidBadgeText}>
-                    LUNAS ({backendOrder?.payment_method?.toUpperCase() || lastOrder?.paymentMethod?.toUpperCase() || 'QRIS'})
+                <View
+                  style={[
+                    styles.paidBadge,
+                    paymentStatus !== 'paid' && {
+                      backgroundColor: isCancelled ? '#FEF2F2' : '#FEF3C7',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.paidBadgeText,
+                      paymentStatus !== 'paid' && {
+                        color: isCancelled ? '#DC2626' : '#B45309',
+                      },
+                    ]}
+                  >
+                    {isCancelled
+                      ? 'DIBATALKAN'
+                      : paymentStatus === 'paid'
+                      ? `LUNAS (${backendOrder?.payment_method?.toUpperCase() || lastOrder?.paymentMethod?.toUpperCase() || 'QRIS'})`
+                      : orderStatus === 'awaiting_verification'
+                      ? 'MENUNGGU VERIFIKASI'
+                      : 'BELUM BAYAR'}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.receiptAddressBox}>
-                <Text style={styles.receiptAddressLabel}>Alamat Antar:</Text>
+                <Text style={styles.receiptAddressLabel}>
+                  {isPickup ? 'Lokasi Pengambilan:' : 'Alamat Antar:'}
+                </Text>
                 <Text style={styles.receiptAddressVal}>
-                  {backendOrder?.address_text || lastOrder?.address || 'Jl. Cikumpa No. 12 (Samping Musala Al-Ikhlas)'}
+                  {isPickup
+                    ? 'Ambil di Toko (Baiturrahman Mart)'
+                    : backendOrder?.address_text || lastOrder?.address || '-'}
                 </Text>
               </View>
             </View>

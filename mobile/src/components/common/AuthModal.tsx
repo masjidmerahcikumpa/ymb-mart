@@ -17,6 +17,7 @@ import {
   LogIn,
   UserPlus,
   AlertCircle,
+  Mail,
 } from 'lucide-react-native';
 
 import { Colors, Spacing } from '@/constants/theme';
@@ -36,6 +37,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
   const [mode, setMode] = useState<'login' | 'register' | 'success'>('login');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -47,6 +49,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
       setMode('login');
       setPhoneNumber('');
       setFullName('');
+      setEmail('');
       setPin('');
       setConfirmPin('');
       setIsLoading(false);
@@ -78,10 +81,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
     try {
       const res = await login(phoneNumber, pin.trim());
       if (!res.success) {
-        setErrorMsg(res.error || 'Gagal masuk. Periksa kembali nomor HP dan PIN.');
         if (res.code === 'PIN_NOT_SET') {
-          // Keep phone number so user can immediately switch to Register tab
+          setMode('register');
+          setPin('');
+          setConfirmPin('');
+          setErrorMsg('Nomor Anda sudah terdaftar di kasir tetapi belum memiliki PIN. Lengkapi nama lengkap & buat PIN baru untuk aktivasi.');
+          return;
         }
+        setErrorMsg(res.error || 'Gagal masuk. Periksa kembali nomor HP dan PIN.');
         return;
       }
       setSuccessMsg(res.message || 'Selamat datang kembali di Baiturrahman Mart!');
@@ -121,6 +128,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
         name: fullName.trim(),
         phone: phoneNumber,
         pin: pin.trim(),
+        email: email.trim() || undefined,
       });
       if (!res.success) {
         setErrorMsg(res.error || 'Gagal mendaftar member baru.');
@@ -230,6 +238,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
                   </View>
                 )}
 
+                {/* Optional Email (Register Only) */}
+                {mode === 'register' && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Email (Opsional)</Text>
+                    <View style={styles.textInputRow}>
+                      <Mail size={18} color="#94A3B8" />
+                      <TextInput
+                        style={styles.textInput}
+                        placeholder="contoh@email.com"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        value={email}
+                        onChangeText={setEmail}
+                      />
+                    </View>
+                  </View>
+                )}
+
                 {/* Phone Number */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>Nomor WhatsApp / HP</Text>
@@ -323,6 +350,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
                       : 'Sudah punya akun & PIN? Masuk di sini'}
                   </Text>
                 </TouchableOpacity>
+                {mode === 'login' && (
+                  <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
+                    Lupa PIN? Silakan hubungi kasir/admin Baiturrahman Mart untuk bantuan reset PIN member.
+                  </Text>
+                )}
               </View>
             )}
           </ScrollView>

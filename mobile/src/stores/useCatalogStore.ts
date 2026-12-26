@@ -62,9 +62,13 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       });
 
       if (nextCats.length > 0 || nextProds.length > 0) {
+        // Strip inline base64 data URIs before caching in AsyncStorage to avoid Android 2MB CursorWindow limits
+        const cacheSafeProds = nextProds.map((p) =>
+          p.imageUrl && p.imageUrl.startsWith('data:') ? { ...p, imageUrl: '' } : p
+        );
         AsyncStorage.setItem(
           CATALOG_CACHE_KEY,
-          JSON.stringify({ categories: nextCats, products: nextProds })
+          JSON.stringify({ categories: nextCats, products: cacheSafeProds })
         ).catch(() => {});
       }
     } catch (err) {

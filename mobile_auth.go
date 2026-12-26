@@ -479,3 +479,136 @@ func handleMobileAuthProfile(w http.ResponseWriter, r *http.Request) {
 		},
 	}, 200)
 }
+
+type MobileUpdateProfileReq struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+func handleMobileAuthUpdateProfile(w http.ResponseWriter, r *http.Request) {
+	isStaff, callerMID, _, ok := getMobileCaller(r)
+	if !ok || (isStaff && callerMID == "") {
+		jsonResponse(w, map[string]string{"error": "Login member diperlukan"}, 401)
+		return
+	}
+
+	var req MobileUpdateProfileReq
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]string{"error": "Format request tidak valid"}, 400)
+		return
+	}
+
+	name := strings.TrimSpace(req.Name)
+	email := strings.TrimSpace(req.Email)
+	if len(name) < 2 {
+		jsonResponse(w, map[string]string{"error": "Nama lengkap minimal 2 karakter"}, 400)
+		return
+	}
+
+	res, err := db.Exec(`UPDATE members SET name=?, email=?, sync_status='pending' WHERE member_id=? AND active=1`,
+		name, email, callerMID)
+	if err != nil {
+		logError("handleMobileAuthUpdateProfile", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui profil"}, 500)
+		return
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		jsonResponse(w, map[string]string{"error": "Member tidak ditemukan"}, 404)
+		return
+	}
+
+	go TriggerSync()
+
+	var dbMemberID, dbName, dbPhone, dbEmail, tier, createdAt string
+	var points int
+	if err := db.QueryRow(`SELECT member_id, name, phone, COALESCE(email,''), points, COALESCE(tier,'basic'), COALESCE(created_at,'')
+		FROM members WHERE member_id=? AND active=1`, callerMID).
+		Scan(&dbMemberID, &dbName, &dbPhone, &dbEmail, &points, &tier, &createdAt); err != nil {
+		logError("handleMobileAuthUpdateProfile reload", err)
+		jsonResponse(w, map[string]string{"error": "Profil diperbarui namun gagal memuat ulang data"}, 500)
+		return
+	}
+
+	jsonResponse(w, map[string]interface{}{
+		"success": true,
+		"message": "Profil berhasil diperbarui",
+		"member": map[string]interface{}{
+			"member_id":   dbMemberID,
+			"name":        dbName,
+			"phone":       dbPhone,
+			"email":       dbEmail,
+			"points":      points,
+			"tier":        formatMemberTier(tier),
+			"joined_date": createdAt,
+		},
+	}, 200)
+}
+
+type MobileChangePinReq struct {
+	OldPin string `json:"old_pin"`
+	NewPin string `json:"new_pin"`
+}
+
+func handleMobileAuthChangePIN(w http.ResponseWriter, r *http.Request) {
+	isStaff, callerMID, _, ok := getMobileCaller(r)
+	if !ok || (isStaff && callerMID == "") {
+		jsonResponse(w, map[string]string{"error": "Login member diperlukan"}, 401)
+		return
+	}
+
+	if !checkRateLimit("mobile_change_pin:"+clientIP(r)+":"+callerMID, 5, time.Minute) {
+		jsonResponse(w, map[string]string{"error": "Terlalu banyak percobaan ubah PIN. Tunggu 1 menit."}, 429)
+		return
+	}
+
+	var req MobileChangePinReq
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]string{"error": "Format request tidak valid"}, 400)
+		return
+	}
+
+	oldPin := strings.TrimSpace(req.OldPin)
+	newPin := strings.TrimSpace(req.NewPin)
+	if !isValidPin(oldPin) || !isValidPin(newPin) {
+		jsonResponse(w, map[string]string{"error": "PIN lama dan PIN baru harus berupa 4–6 digit angka"}, 400)
+		return
+	}
+
+	var currentHash string
+	err := db.QueryRow(`SELECT COALESCE(pin_hash,'') FROM members WHERE member_id=? AND active=1`, callerMID).Scan(&currentHash)
+	if err == sql.ErrNoRows {
+		jsonResponse(w, map[string]string{"error": "Member tidak ditemukan"}, 404)
+		return
+	}
+	if err != nil {
+		logError("handleMobileAuthChangePIN lookup", err)
+		jsonResponse(w, map[string]string{"error": "Database error"}, 500)
+		return
+	}
+	if currentHash == "" || bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(oldPin)) != nil {
+		jsonResponse(w, map[string]interface{}{
+			"error": "PIN lama tidak sesuai",
+			"code":  "INVALID_PIN",
+		}, 401)
+		return
+	}
+
+	hashBytes, err := bcrypt.GenerateFromPassword([]byte(newPin), bcrypt.DefaultCost)
+	if err != nil {
+		logError("handleMobileAuthChangePIN bcrypt", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memproses PIN baru"}, 500)
+		return
+	}
+
+	if _, err := db.Exec(`UPDATE members SET pin_hash=?, sync_status='pending' WHERE member_id=? AND active=1`, string(hashBytes), callerMID); err != nil {
+		logError("handleMobileAuthChangePIN update", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui PIN"}, 500)
+		return
+	}
+
+	go TriggerSync()
+	jsonResponse(w, map[string]interface{}{
+		"success": true,
+		"message": "PIN berhasil diperbarui",
+	}, 200)
+}
