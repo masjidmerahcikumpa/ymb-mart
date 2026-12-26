@@ -46,14 +46,14 @@ export const AdminPresensiView: React.FC = () => {
     })
   }, [attendanceList, typeFilter, searchCashier])
 
-  // Summary counts
+  // Summary counts based on selected date's filtered dataset
   const countMasuk = useMemo(
-    () => presensiResp?.masuk_today ?? attendanceList.filter((r) => r.type === 'masuk').length,
-    [presensiResp, attendanceList]
+    () => attendanceList.filter((r) => r.type === 'masuk').length,
+    [attendanceList]
   )
   const countPulang = useMemo(
-    () => presensiResp?.pulang_today ?? attendanceList.filter((r) => r.type === 'pulang').length,
-    [presensiResp, attendanceList]
+    () => attendanceList.filter((r) => r.type === 'pulang').length,
+    [attendanceList]
   )
 
   // Export CSV

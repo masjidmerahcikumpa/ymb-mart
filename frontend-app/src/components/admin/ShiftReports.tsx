@@ -204,6 +204,10 @@ export const ShiftReports: React.FC = () => {
                   <span className="font-bold text-emerald-700">{formatRupiah(selectedShift.cash_sales || 0)}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
+                  <span>(+) Kas Masuk Tambahan (Cash In):</span>
+                  <span className="font-bold text-emerald-700">{formatRupiah(selectedShift.cash_in || 0)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
                   <span>(-) Kas Keluar / Setoran (Cash Drop):</span>
                   <span className="font-bold text-red-600">{formatRupiah(selectedShift.cash_out || 0)}</span>
                 </div>
@@ -266,24 +270,44 @@ export const ShiftReports: React.FC = () => {
                           </td>
                         </tr>
                       ) : (
-                        cashLogs.map((log: CashLog) => (
-                          <tr key={log.id}>
-                            <td className="py-2 px-3 text-slate-500 text-[11px]">{log.created_at}</td>
-                            <td className="py-2 px-3">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  log.type === 'in' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                                }`}
-                              >
-                                {log.type === 'in' ? 'CASH IN' : 'CASH DROP'}
-                              </span>
-                            </td>
-                            <td className="py-2 px-3 text-right font-bold text-slate-800">
-                              {formatRupiah(log.amount)}
-                            </td>
-                            <td className="py-2 px-3 text-slate-600 text-[11px]">{log.description || '-'}</td>
-                          </tr>
-                        ))
+                        cashLogs.map((log: CashLog) => {
+                          const isIn = log.type === 'cash_in' || log.type === 'in'
+                          const isDrop = log.type === 'cash_drop' || log.type === 'cash_out' || log.type === 'drop'
+                          const isOpening = log.type === 'opening'
+                          const isQris = log.type === 'qris_sales'
+                          const badgeClass = isIn
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : isDrop
+                            ? 'bg-red-100 text-red-800'
+                            : isOpening
+                            ? 'bg-blue-100 text-blue-800'
+                            : isQris
+                            ? 'bg-purple-100 text-purple-800'
+                            : 'bg-slate-200 text-slate-700'
+                          const badgeLabel = isIn
+                            ? 'CASH IN'
+                            : isDrop
+                            ? 'CASH DROP'
+                            : isOpening
+                            ? 'OPENING'
+                            : isQris
+                            ? 'QRIS SALES'
+                            : 'CLOSING'
+                          return (
+                            <tr key={log.id}>
+                              <td className="py-2 px-3 text-slate-500 text-[11px]">{log.created_at}</td>
+                              <td className="py-2 px-3">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${badgeClass}`}>
+                                  {badgeLabel}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-right font-bold text-slate-800">
+                                {formatRupiah(log.amount)}
+                              </td>
+                              <td className="py-2 px-3 text-slate-600 text-[11px]">{log.description || '-'}</td>
+                            </tr>
+                          )
+                        })
                       )}
                     </tbody>
                   </table>

@@ -39,6 +39,7 @@ func setupPOSFlowTestDB(t *testing.T) (*sql.DB, func()) {
 			cost INTEGER DEFAULT 0,
 			category TEXT DEFAULT 'Umum',
 			stock INTEGER DEFAULT 0,
+			reserved_stock INTEGER DEFAULT 0,
 			unit TEXT DEFAULT 'pcs',
 			barcode TEXT DEFAULT '',
 			promo_price INTEGER DEFAULT 0,
@@ -58,6 +59,7 @@ func setupPOSFlowTestDB(t *testing.T) (*sql.DB, func()) {
 			closing_cash INTEGER DEFAULT 0,
 			expected_cash INTEGER DEFAULT 0,
 			cash_sales INTEGER DEFAULT 0,
+			cash_in INTEGER DEFAULT 0,
 			cash_out INTEGER DEFAULT 0,
 			cash_discrepancy INTEGER DEFAULT 0,
 			total_sales INTEGER DEFAULT 0,
@@ -162,6 +164,23 @@ func setupPOSFlowTestDB(t *testing.T) (*sql.DB, func()) {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			session_id INTEGER NOT NULL,
 			product_id INTEGER NOT NULL
+		);
+		CREATE TABLE idempotency_keys (
+			key TEXT PRIMARY KEY,
+			action TEXT NOT NULL,
+			response_json TEXT NOT NULL,
+			payload_hash TEXT NOT NULL DEFAULT '',
+			status_code INTEGER DEFAULT 200,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			expires_at TIMESTAMP NOT NULL
+		);
+		CREATE TABLE online_orders (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			order_no TEXT UNIQUE NOT NULL,
+			status TEXT DEFAULT 'pending_payment',
+			payment_status TEXT DEFAULT 'unpaid',
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
 		);
 	`
 	if _, err := mockDB.Exec(schema); err != nil {

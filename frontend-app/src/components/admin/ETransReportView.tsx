@@ -55,7 +55,7 @@ export const ETransReportView: React.FC = () => {
       `"${it.target_number || '-'}"`,
       it.nominal,
       it.admin_fee,
-      it.total_paid,
+      it.total,
       `"${it.cashier}"`,
     ])
 
@@ -363,7 +363,7 @@ export const ETransReportView: React.FC = () => {
                       +{formatRupiah(it.admin_fee)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-black text-slate-900">
-                      {formatRupiah(it.total_paid)}
+                      {formatRupiah(it.total)}
                     </td>
                     <td className="py-3 px-4 text-center font-bold text-slate-700">
                       {it.cashier || '-'}

@@ -82,7 +82,7 @@ export async function request<T>(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}))
-    throw new Error(errorBody.error || errorBody.message || `HTTP ${response.status}: ${response.statusText}`)
+    throw new Error(errorBody.message || errorBody.error || `HTTP ${response.status}: ${response.statusText}`)
   }
 
   return response.json()
@@ -151,7 +151,7 @@ export async function adjustStock(payload: {
   type: 'in' | 'out' | 'adjust'
   reason: string
   shift_id?: number
-}): Promise<{ status: string; new_stock: number }> {
+}): Promise<{ status: string; after: number; before?: number; new_stock?: number }> {
   return request('/api/stock-adjustment', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -268,6 +268,7 @@ export interface DailyReportData {
   total_profit: number;
   total_discount: number;
   total_tax: number;
+  total_infaq?: number;
   top_items: { name: string; qty: number; revenue: number }[];
   hourly: { hour: string; tx_count: number; sales: number }[];
   low_stock: { name: string; stock: number }[];
@@ -543,7 +544,7 @@ export interface ETransItemReport {
   qty: number
   nominal: number
   admin_fee: number
-  total_paid: number
+  total: number
   payment: string
   created_at: string
 }
@@ -592,8 +593,10 @@ export async function downloadBackup(): Promise<Blob> {
 
 export async function uploadRestore(file: File): Promise<{ status: string; message: string }> {
   const token = getSessionToken()
+  const csrf = await getCSRFToken()
   const headers: Record<string, string> = {}
-  if (token) headers['Authorization'] = `Bearer ${token}`
+  if (token) headers['Authorization'] = token
+  if (csrf) headers['X-CSRF-Token'] = csrf
   const formData = new FormData()
   formData.append('file', file)
   const res = await fetch(`${API_BASE}/api/restore`, {
@@ -603,7 +606,7 @@ export async function uploadRestore(file: File): Promise<{ status: string; messa
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error(err.error || 'Gagal merestore database')
+    throw new Error(err.message || err.error || 'Gagal merestore database')
   }
   return res.json()
 }

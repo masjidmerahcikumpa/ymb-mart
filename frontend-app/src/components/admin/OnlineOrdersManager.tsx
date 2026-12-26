@@ -42,6 +42,11 @@ export const OnlineOrdersManager: React.FC = () => {
     mutationFn: confirmOnlineOrderPayment,
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['admin-online-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['daily-report'] })
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       showSuccessAlert('Pembayaran Dikonfirmasi', res.message)
     },
     onError: (err: Error) => {
@@ -67,6 +72,11 @@ export const OnlineOrdersManager: React.FC = () => {
     mutationFn: cancelOnlineOrder,
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['admin-online-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['daily-report'] })
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       showSuccessAlert('Pesanan Dibatalkan', res.message)
     },
     onError: (err: Error) => {
@@ -118,7 +128,11 @@ export const OnlineOrdersManager: React.FC = () => {
     (o) => o.status === 'awaiting_verification' || o.status === 'pending_payment'
   ).length
   const activeCount = orders.filter(
-    (o) => o.status === 'paid' || o.status === 'processing' || o.status === 'delivering'
+    (o) =>
+      o.status === 'paid' ||
+      o.status === 'processing' ||
+      o.status === 'ready' ||
+      o.status === 'delivering'
   ).length
 
   const filteredOrders = orders.filter((o) => {
@@ -126,7 +140,12 @@ export const OnlineOrdersManager: React.FC = () => {
       return o.status === 'awaiting_verification' || o.status === 'pending_payment'
     }
     if (filter === 'active') {
-      return o.status === 'paid' || o.status === 'processing' || o.status === 'delivering'
+      return (
+        o.status === 'paid' ||
+        o.status === 'processing' ||
+        o.status === 'ready' ||
+        o.status === 'delivering'
+      )
     }
     if (filter === 'completed') {
       return o.status === 'completed' || o.status === 'cancelled'
@@ -153,6 +172,12 @@ export const OnlineOrdersManager: React.FC = () => {
         return (
           <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
             Disiapkan di Toko
+          </span>
+        )
+      case 'ready':
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
+            {order.fulfillment_type === 'pickup' ? 'Siap Diambil' : 'Siap Dikirim'}
           </span>
         )
       case 'delivering':
@@ -357,7 +382,11 @@ export const OnlineOrdersManager: React.FC = () => {
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleSetStatus(order, 'delivering', 'Sedang Diantar')}
+                        onClick={() =>
+                          order.fulfillment_type === 'pickup'
+                            ? handleSetStatus(order, 'ready', 'Siap Diambil')
+                            : handleSetStatus(order, 'delivering', 'Sedang Diantar')
+                        }
                         className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
                       >
                         <Truck className="w-3.5 h-3.5" />
@@ -371,6 +400,7 @@ export const OnlineOrdersManager: React.FC = () => {
 
                     {(order.status === 'paid' ||
                       order.status === 'processing' ||
+                      order.status === 'ready' ||
                       order.status === 'delivering') && (
                       <button
                         type="button"

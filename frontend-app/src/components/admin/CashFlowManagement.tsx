@@ -19,7 +19,7 @@ import {
 
 export const CashFlowManagement: React.FC = () => {
   const queryClient = useQueryClient()
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'in' | 'drop'>('ALL')
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'cash_in' | 'cash_drop' | 'opening' | 'qris_sales' | 'closing'>('ALL')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalType, setModalType] = useState<'in' | 'drop'>('in')
   const [amountInput, setAmountInput] = useState('')
@@ -69,7 +69,9 @@ export const CashFlowManagement: React.FC = () => {
         'Perhatian Shift Kasir',
         'Tidak ada shift kasir yang aktif saat ini. Buka shift kasir terlebih dahulu untuk mencatat arus kas laci.'
       )
+      return
     }
+    setSelectedShiftId(currentActiveShift.id)
     setModalType(type)
     setIsModalOpen(true)
   }
@@ -86,7 +88,11 @@ export const CashFlowManagement: React.FC = () => {
       return
     }
 
-    const targetShiftId = selectedShiftId || currentActiveShift?.id || 1
+    const targetShiftId = selectedShiftId || currentActiveShift?.id
+    if (!targetShiftId) {
+      showWarningAlert('Perhatian Shift Kasir', 'Tidak ada shift kasir yang aktif.')
+      return
+    }
     logCashMutation.mutate({
       shiftId: targetShiftId,
       type: modalType,
@@ -97,11 +103,17 @@ export const CashFlowManagement: React.FC = () => {
 
   // Calculate totals
   const totalIn = useMemo(
-    () => cashLogs.filter((l) => l.type === 'in').reduce((acc, it) => acc + it.amount, 0),
+    () =>
+      cashLogs
+        .filter((l) => l.type === 'cash_in' || l.type === 'in')
+        .reduce((acc, it) => acc + it.amount, 0),
     [cashLogs]
   )
   const totalDrop = useMemo(
-    () => cashLogs.filter((l) => l.type === 'drop').reduce((acc, it) => acc + it.amount, 0),
+    () =>
+      cashLogs
+        .filter((l) => l.type === 'cash_drop' || l.type === 'cash_out' || l.type === 'drop')
+        .reduce((acc, it) => acc + it.amount, 0),
     [cashLogs]
   )
   const netCashFlow = totalIn - totalDrop
@@ -109,8 +121,10 @@ export const CashFlowManagement: React.FC = () => {
   // Filtered list
   const filteredLogs = useMemo(() => {
     return cashLogs.filter((l) => {
-      if (typeFilter !== 'ALL' && l.type !== typeFilter) return false
-      return true
+      if (typeFilter === 'ALL') return true
+      if (typeFilter === 'cash_in') return l.type === 'cash_in' || l.type === 'in'
+      if (typeFilter === 'cash_drop') return l.type === 'cash_drop' || l.type === 'cash_out' || l.type === 'drop'
+      return l.type === typeFilter
     })
   }, [cashLogs, typeFilter])
 
@@ -241,8 +255,11 @@ export const CashFlowManagement: React.FC = () => {
                 className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
               >
                 <option value="ALL">Semua Jenis Kas</option>
-                <option value="in">Kas Masuk (In)</option>
-                <option value="drop">Kas Keluar (Drop)</option>
+                <option value="cash_in">Kas Masuk (Cash In)</option>
+                <option value="cash_drop">Kas Keluar (Cash Drop)</option>
+                <option value="opening">Modal Awal (Opening)</option>
+                <option value="qris_sales">Penjualan QRIS</option>
+                <option value="closing">Tutup Shift (Closing)</option>
               </select>
             </div>
 
@@ -285,7 +302,41 @@ export const CashFlowManagement: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map((log) => (
+                filteredLogs.map((log) => {
+                  const isIn = log.type === 'cash_in' || log.type === 'in'
+                  const isDrop = log.type === 'cash_drop' || log.type === 'cash_out' || log.type === 'drop'
+                  const isOpening = log.type === 'opening'
+                  const isQris = log.type === 'qris_sales'
+                  const badgeClass = isIn
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : isDrop
+                    ? 'bg-rose-100 text-rose-800'
+                    : isOpening
+                    ? 'bg-blue-100 text-blue-800'
+                    : isQris
+                    ? 'bg-purple-100 text-purple-800'
+                    : 'bg-slate-200 text-slate-700'
+                  const badgeLabel = isIn
+                    ? 'KAS MASUK'
+                    : isDrop
+                    ? 'KAS KELUAR'
+                    : isOpening
+                    ? 'MODAL AWAL'
+                    : isQris
+                    ? 'QRIS SALES'
+                    : 'TUTUP SHIFT'
+                  const amountClass = isIn
+                    ? 'text-emerald-700'
+                    : isDrop
+                    ? 'text-rose-600'
+                    : isOpening
+                    ? 'text-blue-700'
+                    : isQris
+                    ? 'text-purple-700'
+                    : 'text-slate-700'
+                  const prefix = isIn ? '+' : isDrop ? '-' : ''
+
+                  return (
                   <tr key={log.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3 px-4 font-mono text-slate-500">
                       {new Date(log.created_at).toLocaleString('id-ID', {
@@ -300,31 +351,25 @@ export const CashFlowManagement: React.FC = () => {
                       Shift #{log.shift_id}
                     </td>
                     <td className="py-3 px-4">
-                      {log.type === 'in' ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${badgeClass}`}>
+                        {isIn ? (
                           <ArrowDownRight className="w-3 h-3" />
-                          <span>KAS MASUK</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800">
+                        ) : isDrop ? (
                           <ArrowUpRight className="w-3 h-3" />
-                          <span>KAS KELUAR</span>
-                        </span>
-                      )}
+                        ) : null}
+                        <span>{badgeLabel}</span>
+                      </span>
                     </td>
-                    <td
-                      className={`py-3 px-4 text-right font-black font-mono text-sm ${
-                        log.type === 'in' ? 'text-emerald-700' : 'text-rose-600'
-                      }`}
-                    >
-                      {log.type === 'in' ? '+' : '-'}
+                    <td className={`py-3 px-4 text-right font-black font-mono text-sm ${amountClass}`}>
+                      {prefix}
                       {formatRupiah(log.amount)}
                     </td>
                     <td className="py-3 px-4 text-slate-800 font-medium">
                       {log.description}
                     </td>
                   </tr>
-                ))
+                  )
+                })
               )}
             </tbody>
           </table>
@@ -365,15 +410,11 @@ export const CashFlowManagement: React.FC = () => {
                   onChange={(e) => setSelectedShiftId(Number(e.target.value))}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
                 >
-                  {activeShifts.length > 0 ? (
-                    activeShifts.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        Shift #{s.id} - {s.shift_name} ({s.cashier})
-                      </option>
-                    ))
-                  ) : (
-                    <option value={1}>Shift #1 (Default Standby)</option>
-                  )}
+                  {activeShifts.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Shift #{s.id} - {s.shift_name} ({s.cashier})
+                    </option>
+                  ))}
                 </select>
               </div>
 

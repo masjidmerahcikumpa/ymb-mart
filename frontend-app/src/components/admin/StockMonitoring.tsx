@@ -57,7 +57,7 @@ export const StockMonitoring: React.FC = () => {
   const adjustMutation = useMutation({
     mutationFn: adjustStock,
     onSuccess: (res) => {
-      showSuccessAlert('Stok Diperbarui', `Stok berhasil disesuaikan! Stok baru: ${res.new_stock}`)
+      showSuccessAlert('Stok Diperbarui', `Stok berhasil disesuaikan! Stok baru: ${res.after ?? res.new_stock ?? '-'}`)
       queryClient.invalidateQueries({ queryKey: ['stock-report'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
       queryClient.invalidateQueries({ queryKey: ['ai-restock-candidates'] })

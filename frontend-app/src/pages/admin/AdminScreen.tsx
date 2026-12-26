@@ -433,6 +433,8 @@ export const AdminScreen: React.FC = () => {
                   ? 'Member Jemaah Masjid'
                   : activeTab === 'users'
                   ? 'Kelola Akun Petugas Kasir'
+                  : activeTab === 'online_orders'
+                  ? 'Pesanan Online (Aplikasi Mobile)'
                   : activeTab === 'ads'
                   ? 'Layar Iklan & Promosi Monitor Customer'
                   : 'Konfigurasi Sistem & Turso Cloud'}

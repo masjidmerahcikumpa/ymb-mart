@@ -50,11 +50,11 @@ export const DailyReportView: React.FC = () => {
       ['Penjualan QRIS', report.qris_sales],
       ['Penjualan Transfer', report.tf_sales],
       ['Total Diskon', report.total_discount],
-      ['Total Infaq Masjid', report.total_tax],
+      ['Total Infaq Masjid', report.total_infaq || 0],
       [''],
       ['TOP 10 PRODUK TERLARIS'],
       ['Nama Produk', 'Jumlah Terjual (Qty)', 'Total Pendapatan (Rp)'],
-      ...(report.top_items || []).map((it) => [it.name, it.qty, it.revenue]),
+      ...(report.top_items || []).map((it) => [`"${(it.name || '').replace(/"/g, '""')}"`, it.qty, it.revenue]),
     ]
 
     const csvContent =
@@ -268,7 +268,7 @@ export const DailyReportView: React.FC = () => {
             <div className="space-y-1 text-xs font-mono font-bold mt-2">
               <div className="flex justify-between text-emerald-700">
                 <span>Donasi Infaq:</span>
-                <span>+{formatRupiah(report?.total_tax || 0)}</span>
+                <span>+{formatRupiah(report?.total_infaq || 0)}</span>
               </div>
               <div className="flex justify-between text-rose-600">
                 <span>Potongan Diskon:</span>

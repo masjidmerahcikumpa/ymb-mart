@@ -94,6 +94,83 @@ func setupDeliveryRadiusTestDB(t *testing.T) (*sql.DB, func()) {
 			device_name TEXT DEFAULT 'Mobile App',
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		);
+		CREATE TABLE shifts (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			shift_name TEXT NOT NULL,
+			cashier TEXT NOT NULL,
+			opening_cash INTEGER DEFAULT 0,
+			cash_sales INTEGER DEFAULT 0,
+			cash_in INTEGER DEFAULT 0,
+			cash_out INTEGER DEFAULT 0,
+			total_sales INTEGER DEFAULT 0,
+			total_tx INTEGER DEFAULT 0,
+			status TEXT DEFAULT 'open',
+			sync_status TEXT DEFAULT 'pending'
+		);
+		CREATE TABLE transactions (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			tx_id TEXT UNIQUE NOT NULL,
+			shift_id INTEGER,
+			total INTEGER DEFAULT 0,
+			discount INTEGER DEFAULT 0,
+			tax INTEGER DEFAULT 0,
+			grand_total INTEGER DEFAULT 0,
+			payment TEXT DEFAULT 'CASH',
+			amount_paid INTEGER DEFAULT 0,
+			change_amount INTEGER DEFAULT 0,
+			customer_name TEXT DEFAULT '',
+			member_id TEXT DEFAULT NULL,
+			cashier TEXT DEFAULT 'kasir',
+			notes TEXT DEFAULT '',
+			status TEXT DEFAULT 'completed',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
+		);
+		CREATE TABLE tx_items (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			tx_id TEXT NOT NULL,
+			product_id INTEGER,
+			name TEXT NOT NULL,
+			qty INTEGER DEFAULT 1,
+			price INTEGER DEFAULT 0,
+			discount INTEGER DEFAULT 0,
+			subtotal INTEGER DEFAULT 0,
+			notes TEXT DEFAULT ''
+		);
+		CREATE TABLE inventory_movements (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			product_id INTEGER NOT NULL,
+			movement_type TEXT NOT NULL,
+			quantity INTEGER NOT NULL,
+			stock_before INTEGER NOT NULL,
+			stock_after INTEGER NOT NULL,
+			reference_type TEXT DEFAULT '',
+			reference_id TEXT DEFAULT '',
+			source TEXT NOT NULL DEFAULT 'manual',
+			reason TEXT DEFAULT '',
+			user TEXT DEFAULT '',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
+		);
+		CREATE TABLE members (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			member_id TEXT UNIQUE NOT NULL,
+			name TEXT NOT NULL,
+			phone TEXT DEFAULT '',
+			points INTEGER DEFAULT 0,
+			tier TEXT DEFAULT 'basic',
+			active INTEGER DEFAULT 1,
+			sync_status TEXT DEFAULT 'pending'
+		);
+		CREATE TABLE audit_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			action TEXT NOT NULL,
+			entity TEXT DEFAULT '',
+			entity_id TEXT DEFAULT '',
+			user TEXT DEFAULT '',
+			details TEXT DEFAULT '',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		);
 	`
 	if _, err := mockDB.Exec(schema); err != nil {
 		mockDB.Close()
@@ -295,6 +372,14 @@ func TestMobileOrder_QRISOnlyAndVerificationFlow(t *testing.T) {
 	_ = mockDB.QueryRow("SELECT stock, reserved_stock FROM products WHERE id=1").Scan(&stock, &reserved)
 	if stock != 18 || reserved != 0 {
 		t.Fatalf("expected stock=18, reserved=0 after QRIS confirm, got stock=%d reserved=%d", stock, reserved)
+	}
+	var txCnt, txItemCnt, movCnt int
+	var txPay string
+	_ = mockDB.QueryRow("SELECT COUNT(*), COALESCE(MAX(payment),'') FROM transactions WHERE tx_id=?", qrisOrderNo).Scan(&txCnt, &txPay)
+	_ = mockDB.QueryRow("SELECT COUNT(*) FROM tx_items WHERE tx_id=?", qrisOrderNo).Scan(&txItemCnt)
+	_ = mockDB.QueryRow("SELECT COUNT(*) FROM inventory_movements WHERE reference_id=?", qrisOrderNo).Scan(&movCnt)
+	if txCnt != 1 || txPay != "QRIS" || txItemCnt != 1 || movCnt != 1 {
+		t.Fatalf("expected ledger rows on QRIS confirm (tx=%d pay=%s items=%d mov=%d)", txCnt, txPay, txItemCnt, movCnt)
 	}
 
 	rec, resp = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{

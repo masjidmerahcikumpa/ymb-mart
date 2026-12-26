@@ -58,7 +58,7 @@ export interface StockOpnameSession {
   opname_date: string
   notes: string
   created_by: string
-  status: 'open' | 'applied' | 'cancelled'
+  status: 'open' | 'closed' | 'applied' | 'cancelled'
   closed_at?: string
   total_items: number
   counted_items: number
@@ -69,11 +69,13 @@ export interface StockOpnameItem {
   id: number
   session_id: number
   product_id: number
-  sku: string
+  product_sku: string
+  product_name: string
+  sku?: string
   barcode: string
-  name: string
+  name?: string
   category: string
-  unit: string
+  unit?: string
   system_qty: number
   physical_qty: number | null
   difference: number | null

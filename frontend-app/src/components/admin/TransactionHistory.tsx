@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchTransactions, voidTransaction } from '@/services/api'
+import { fetchTransactions, voidTransaction, fetchSettings } from '@/services/api'
 import type { Transaction } from '@/types/transaction'
 import { formatRupiah } from '@/utils/currency'
 import Swal, { showSuccessAlert, showErrorAlert, showWarningAlert } from '@/utils/alert'
@@ -27,6 +27,13 @@ export const TransactionHistory: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+
+  // Query Store Settings for receipt print
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+  })
 
   // Query Transactions
   const { data: transactions = [], isLoading, refetch } = useQuery({
@@ -343,13 +350,18 @@ export const TransactionHistory: React.FC = () => {
 
             {/* Receipt Body */}
             <div className="p-6 overflow-y-auto flex-1 font-mono text-xs text-slate-800 space-y-3 bg-slate-50">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+              <div id="printable-receipt" className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
                 <div className="text-center border-b border-dashed border-slate-300 pb-3">
-                  <h3 className="font-black text-sm tracking-wide">BAITURRAHMAN MART</h3>
+                  <h3 className="font-black text-sm tracking-wide uppercase">
+                    {settings?.store_name || 'BAITURRAHMAN MART'}
+                  </h3>
                   <p className="text-[11px] text-slate-500">Masjid Jami' Baiturrahman</p>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Jl. Cikumpa, Sukmajaya, Depok
+                    {settings?.store_address || 'Jl. Cikumpa, Sukmajaya, Depok'}
                   </p>
+                  {settings?.store_phone && (
+                    <p className="text-[10px] text-slate-400">Telp: {settings.store_phone}</p>
+                  )}
                 </div>
 
                 <div className="text-[11px] space-y-0.5 border-b border-dashed border-slate-300 pb-2">
@@ -419,9 +431,20 @@ export const TransactionHistory: React.FC = () => {
                       <span>-{formatRupiah(selectedTx.discount)}</span>
                     </div>
                   )}
+                  {(() => {
+                    const infaqAmount = (selectedTx.items || [])
+                      .filter((it) => it.name === 'Infaq Kas Masjid' || it.notes === 'Infaq Kas Masjid')
+                      .reduce((sum, it) => sum + (it.subtotal || it.price * it.qty), 0)
+                    return infaqAmount > 0 ? (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Infaq Masjid:</span>
+                        <span>+{formatRupiah(infaqAmount)}</span>
+                      </div>
+                    ) : null
+                  })()}
                   {selectedTx.tax > 0 && (
-                    <div className="flex justify-between text-emerald-700">
-                      <span>Infaq Masjid:</span>
+                    <div className="flex justify-between text-slate-600">
+                      <span>PPN:</span>
                       <span>+{formatRupiah(selectedTx.tax)}</span>
                     </div>
                   )}
@@ -447,9 +470,8 @@ export const TransactionHistory: React.FC = () => {
                   )}
                 </div>
 
-                <div className="text-center text-[10px] text-slate-400 border-t border-dashed border-slate-300 pt-3">
-                  <p>Terima kasih atas kunjungan Anda.</p>
-                  <p>Barakallahu fiikum.</p>
+                <div className="text-center text-[10px] text-slate-400 border-t border-dashed border-slate-300 pt-3 whitespace-pre-line">
+                  {settings?.receipt_footer || 'Terima kasih atas kunjungan Anda.\nBarakallahu fiikum.'}
                 </div>
               </div>
             </div>

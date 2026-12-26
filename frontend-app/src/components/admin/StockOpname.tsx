@@ -49,7 +49,7 @@ export const StockOpname: React.FC = () => {
     if (sessionDetail && sessionDetail.items) {
       const map: Record<number, number | ''> = {}
       sessionDetail.items.forEach((item: StockOpnameItem) => {
-        map[item.product_id] = item.physical_qty !== null ? item.physical_qty : ''
+        map[item.product_id] = item.physical_qty != null ? item.physical_qty : ''
       })
       setCountedMap(map)
     }
@@ -137,20 +137,37 @@ export const StockOpname: React.FC = () => {
       cancelButtonText: 'Batal',
       icon: 'warning',
     })
-    if (confirmed) {
-      applyMutation.mutate(activeSessionId)
+    if (!confirmed) return
+
+    const itemsToSubmit: { product_id: number; physical_qty: number }[] = []
+    Object.entries(countedMap).forEach(([pidStr, qty]) => {
+      if (qty !== '') {
+        itemsToSubmit.push({
+          product_id: parseInt(pidStr, 10),
+          physical_qty: Number(qty),
+        })
+      }
+    })
+    if (itemsToSubmit.length > 0) {
+      try {
+        await submitStockOpname(activeSessionId, itemsToSubmit)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menyimpan hitungan fisik'
+        showErrorAlert('Gagal Menyimpan Hitungan', msg)
+        return
+      }
     }
+    applyMutation.mutate(activeSessionId)
   }
 
   // Filter items in active session
   const filteredItems = (sessionDetail?.items || []).filter((item: StockOpnameItem) => {
     if (!itemSearch) return true
     const q = itemSearch.toLowerCase()
-    return (
-      item.name.toLowerCase().includes(q) ||
-      item.sku.toLowerCase().includes(q) ||
-      (item.barcode && item.barcode.toLowerCase().includes(q))
-    )
+    const name = (item.product_name || item.name || '').toLowerCase()
+    const sku = (item.product_sku || item.sku || '').toLowerCase()
+    const barcode = (item.barcode || '').toLowerCase()
+    return name.includes(q) || sku.includes(q) || barcode.includes(q)
   })
 
   // ================= VIEW: DETAIL SESI AKTIF =================
@@ -178,7 +195,7 @@ export const StockOpname: React.FC = () => {
                     isSessionOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
                   }`}
                 >
-                  {isSessionOpen ? 'SEDANG BERJALAN' : 'SELESAI (APPLIED)'}
+                  {isSessionOpen ? 'SEDANG BERJALAN' : 'SELESAI (CLOSED)'}
                 </span>
               </div>
               <p className="text-xs text-slate-400">
@@ -263,9 +280,9 @@ export const StockOpname: React.FC = () => {
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-3 font-semibold text-slate-800">{item.name}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-800">{item.product_name || item.name}</td>
                         <td className="py-3 px-3 font-mono text-slate-500 text-[11px]">
-                          <div>{item.sku}</div>
+                          <div>{item.product_sku || item.sku}</div>
                           {item.barcode && <div className="text-slate-400 text-[10px]">{item.barcode}</div>}
                         </td>
                         <td className="py-3 px-3">
@@ -288,7 +305,7 @@ export const StockOpname: React.FC = () => {
                             />
                           ) : (
                             <span className="font-bold text-slate-800">
-                              {item.physical_qty !== null ? item.physical_qty : '-'}
+                              {item.physical_qty != null ? item.physical_qty : '-'}
                             </span>
                           )}
                         </td>
@@ -400,7 +417,7 @@ export const StockOpname: React.FC = () => {
                             isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
                           }`}
                         >
-                          {isOpen ? 'OPEN' : 'APPLIED'}
+                          {isOpen ? 'OPEN' : 'CLOSED'}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">

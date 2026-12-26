@@ -44,11 +44,21 @@ func TestCSVExportEndpoints(t *testing.T) {
 			closing_cash INTEGER DEFAULT 0,
 			expected_cash INTEGER DEFAULT 0,
 			cash_sales INTEGER DEFAULT 0,
+			cash_in INTEGER DEFAULT 0,
 			cash_out INTEGER DEFAULT 0,
 			cash_discrepancy INTEGER DEFAULT 0,
 			total_sales INTEGER DEFAULT 0,
 			total_tx INTEGER DEFAULT 0,
 			status TEXT DEFAULT 'open'
+		);
+		CREATE TABLE cash_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			shift_id INTEGER,
+			type TEXT NOT NULL,
+			amount INTEGER DEFAULT 0,
+			description TEXT DEFAULT '',
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
 		);
 		CREATE TABLE transactions (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,7 +80,6 @@ func TestCSVExportEndpoints(t *testing.T) {
 			price INTEGER DEFAULT 0,
 			stock INTEGER DEFAULT 0,
 			reserved_stock INTEGER DEFAULT 0,
-			online_stock INTEGER DEFAULT 0,
 			min_stock INTEGER DEFAULT 0,
 			promo_price INTEGER DEFAULT 0,
 			promo_active INTEGER DEFAULT 0,
@@ -109,17 +118,17 @@ func TestCSVExportEndpoints(t *testing.T) {
 
 	// Insert test products
 	// P1: Normal stock
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, online_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-001', '8991', 'Indomie Goreng', 'Makanan', 'pcs', 2500, 3500, 50, 0, 50, 0, 0, 0, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-001', '8991', 'Indomie Goreng', 'Makanan', 'pcs', 2500, 3500, 50, 0, 0, 0, 0, 1)`)
 	// P2: Low stock via global threshold (stock 5 <= 10)
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, online_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-002', '8992', 'Susu UHT 1L', 'Minuman', 'kotak', 15000, 20000, 5, 1, 4, 0, 18000, 1, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-002', '8992', 'Susu UHT 1L', 'Minuman', 'kotak', 15000, 20000, 5, 1, 0, 18000, 1, 1)`)
 	// P3: Out of stock (stock 0)
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, online_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-003', '8993', 'Beras Ramos 5kg', 'Sembako', 'karung', 60000, 72000, 0, 0, 0, 20, 0, 0, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-003', '8993', 'Beras Ramos 5kg', 'Sembako', 'karung', 60000, 72000, 0, 0, 20, 0, 0, 1)`)
 	// P4: Inactive product
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, online_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-004', '8994', 'Rokok Lama', 'Rokok', 'bungkus', 20000, 25000, 2, 0, 2, 0, 0, 0, 0)`)
+	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-004', '8994', 'Rokok Lama', 'Rokok', 'bungkus', 20000, 25000, 2, 0, 0, 0, 0, 0)`)
 
 	// Register admin session for router testing
 	adminToken := "test-admin-csv-token"

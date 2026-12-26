@@ -97,8 +97,14 @@ func TestPriceOverrideWorkflow(t *testing.T) {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			shift_name TEXT NOT NULL,
 			cashier TEXT NOT NULL,
+			cash_sales INTEGER DEFAULT 0,
+			cash_in INTEGER DEFAULT 0,
+			cash_out INTEGER DEFAULT 0,
+			total_sales INTEGER DEFAULT 0,
+			total_tx INTEGER DEFAULT 0,
 			status TEXT DEFAULT 'open',
-			opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+			opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
 		);
 		CREATE TABLE products (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -110,6 +116,7 @@ func TestPriceOverrideWorkflow(t *testing.T) {
 			promo_active INTEGER DEFAULT 0,
 			cost INTEGER DEFAULT 0,
 			stock INTEGER DEFAULT 0,
+			reserved_stock INTEGER DEFAULT 0,
 			min_stock INTEGER DEFAULT 0,
 			tax_rate REAL DEFAULT -1,
 			active INTEGER DEFAULT 1
@@ -117,18 +124,23 @@ func TestPriceOverrideWorkflow(t *testing.T) {
 		CREATE TABLE stock_opname_sessions (id INTEGER PRIMARY KEY, status TEXT);
 		CREATE TABLE stock_opname_items (session_id INTEGER, product_id INTEGER);
 		CREATE TABLE transactions (
-			id TEXT PRIMARY KEY,
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			tx_id TEXT UNIQUE NOT NULL,
 			shift_id INTEGER,
-			cashier TEXT,
-			payment TEXT,
-			subtotal INTEGER,
-			discount INTEGER,
-			tax INTEGER,
-			grand_total INTEGER,
-			amount_paid INTEGER,
-			change_amount INTEGER,
+			total INTEGER DEFAULT 0,
+			discount INTEGER DEFAULT 0,
+			tax INTEGER DEFAULT 0,
+			grand_total INTEGER DEFAULT 0,
+			payment TEXT DEFAULT 'CASH',
+			amount_paid INTEGER DEFAULT 0,
+			change_amount INTEGER DEFAULT 0,
+			customer_name TEXT DEFAULT '',
+			member_id TEXT DEFAULT NULL,
+			cashier TEXT DEFAULT 'kasir',
+			notes TEXT DEFAULT '',
 			status TEXT DEFAULT 'completed',
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
 		);
 		CREATE TABLE tx_items (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -156,7 +168,26 @@ func TestPriceOverrideWorkflow(t *testing.T) {
 			source TEXT,
 			reason TEXT,
 			user TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			sync_status TEXT DEFAULT 'pending'
+		);
+		CREATE TABLE audit_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			action TEXT NOT NULL,
+			entity TEXT DEFAULT '',
+			entity_id TEXT DEFAULT '',
+			user TEXT DEFAULT '',
+			details TEXT DEFAULT '',
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE idempotency_keys (
+			key TEXT PRIMARY KEY,
+			action TEXT NOT NULL,
+			response_json TEXT NOT NULL,
+			payload_hash TEXT NOT NULL DEFAULT '',
+			status_code INTEGER DEFAULT 200,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			expires_at TIMESTAMP NOT NULL
 		);
 	`)
 	if err != nil {

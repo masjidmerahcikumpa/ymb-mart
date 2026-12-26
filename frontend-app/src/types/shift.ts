@@ -20,7 +20,7 @@ export interface Shift {
 export interface CashLog {
   id: number;
   shift_id: number;
-  type: 'in' | 'drop' | 'expense';
+  type: 'cash_in' | 'cash_drop' | 'cash_out' | 'opening' | 'closing' | 'qris_sales' | 'in' | 'drop' | 'expense';
   amount: number;
   description: string;
   created_at: string;
