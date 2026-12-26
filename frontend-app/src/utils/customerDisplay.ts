@@ -1,4 +1,5 @@
 import type { POSCartItem } from '@/types/transaction'
+import { getSessionToken } from '@/services/api'
 
 const channel = typeof window !== 'undefined' && 'BroadcastChannel' in window
   ? new BroadcastChannel('ymb_pos_channel')
@@ -17,9 +18,14 @@ export function broadcastCustomerDisplay(type: string, data: any) {
   }
 
   // 2. Server WebSocket Broadcast (networked dual-screen / external tablet)
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getSessionToken()
+  if (token) {
+    headers['Authorization'] = token
+  }
   fetch('/api/ws-broadcast', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   }).catch(() => {
     // Ignore network failure for background broadcast

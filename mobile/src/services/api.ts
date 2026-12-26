@@ -5,7 +5,22 @@ export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL || 'https://ymb-mart.vercel.app';
 
 export const PAYMENT_CLIENT_SECRET =
-  process.env.EXPO_PUBLIC_PAYMENT_SECRET || 'ymb-mart-secret-webhook-key-2026';
+  process.env.EXPO_PUBLIC_PAYMENT_SECRET || '';
+
+let mobileAuthToken: string | null = null;
+const orderTokens: Record<string, string> = {};
+
+export function setMobileAuthToken(token: string | null) {
+  mobileAuthToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getMobileAuthToken(): string | null {
+  return mobileAuthToken;
+}
+
+export function getOrderToken(orderNo: string): string | undefined {
+  return orderTokens[orderNo];
+}
 
 const REQUEST_TIMEOUT_MS = 20000;
 
@@ -82,11 +97,16 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const authHeaders: Record<string, string> = {};
+    if (mobileAuthToken) {
+      authHeaders.Authorization = `Bearer ${mobileAuthToken}`;
+    }
     const response = await fetch(url, {
       ...init,
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
+        ...authHeaders,
         ...(init?.headers || {}),
       },
     });
@@ -195,6 +215,7 @@ export interface CreateOrderResponse {
   success: boolean;
   order_no?: string;
   order_id?: number;
+  order_token?: string;
   total_amount?: number;
   distance_km?: number;
   expires_at?: string;
@@ -234,6 +255,9 @@ export async function createMobileOrder(payload: CreateOrderPayload): Promise<Cr
         out_of_stock_item: data.out_of_stock_item,
         available_online: data.available_online,
       };
+    }
+    if (data?.order_no && data?.order_token) {
+      orderTokens[data.order_no] = data.order_token;
     }
     return data;
   } catch (err: any) {
@@ -276,12 +300,16 @@ export async function payMobileOrder(orderNo: string): Promise<PayOrderResponse>
 
 export async function cancelMobileOrder(orderNo: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (orderTokens[orderNo]) {
+      headers['X-Order-Token'] = orderTokens[orderNo];
+    }
     const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/orders/cancel`, 10000, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers,
       body: JSON.stringify({ order_no: orderNo }),
     });
     return await res.json();
@@ -394,7 +422,15 @@ export interface BackendOrder {
 
 export async function fetchOrderDetails(orderNo: string): Promise<BackendOrder | null> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/api/mobile/orders?order_no=${encodeURIComponent(orderNo)}`, 8000);
+    const headers: Record<string, string> = {};
+    if (orderTokens[orderNo]) {
+      headers['X-Order-Token'] = orderTokens[orderNo];
+    }
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/api/mobile/orders?order_no=${encodeURIComponent(orderNo)}`,
+      8000,
+      { headers }
+    );
     if (!res.ok) return null;
     const data: BackendOrder[] = await res.json();
     return data && data.length > 0 ? data[0] : null;
@@ -491,15 +527,19 @@ export async function confirmMobileOrderTransfer(
   orderNo: string
 ): Promise<{ success: boolean; status?: string; message?: string; error?: string }> {
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (orderTokens[orderNo]) {
+      headers['X-Order-Token'] = orderTokens[orderNo];
+    }
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/api/mobile/orders/confirm-transfer`,
       10000,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
+        headers,
         body: JSON.stringify({ order_no: orderNo }),
       }
     );
@@ -532,6 +572,7 @@ export interface MobileAuthResponse {
   message?: string;
   error?: string;
   code?: string;
+  token?: string;
   member?: MobileMemberDTO;
 }
 

@@ -352,11 +352,17 @@ func TestMobileOrder_QRISOnlyAndVerificationFlow(t *testing.T) {
 		t.Fatalf("expected 201 pending_payment for QRIS, got %d: %v", rec.Code, resp)
 	}
 	qrisOrderNo := resp["order_no"].(string)
+	qrisOrderTok, _ := resp["order_token"].(string)
 
-	// Buyer taps "Saya Sudah Bayar"
-	rec, resp = doJSONReq(t, handleMobileConfirmTransfer, http.MethodPost, "/api/mobile/orders/confirm-transfer", map[string]string{
-		"order_no": qrisOrderNo,
-	})
+	// Buyer taps "Saya Sudah Bayar" (authenticated via X-Order-Token)
+	ctBody, _ := json.Marshal(map[string]string{"order_no": qrisOrderNo})
+	ctReq := httptest.NewRequest(http.MethodPost, "/api/mobile/orders/confirm-transfer", bytes.NewReader(ctBody))
+	ctReq.Header.Set("Content-Type", "application/json")
+	ctReq.Header.Set("X-Order-Token", qrisOrderTok)
+	rec = httptest.NewRecorder()
+	handleMobileConfirmTransfer(rec, ctReq)
+	resp = map[string]interface{}{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if rec.Code != http.StatusOK || resp["status"] != "awaiting_verification" {
 		t.Fatalf("expected 200 awaiting_verification, got %d: %v", rec.Code, resp)
 	}

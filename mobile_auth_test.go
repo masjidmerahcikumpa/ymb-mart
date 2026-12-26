@@ -95,7 +95,7 @@ func TestMobileAuth_RegisterLoginAndClaimPOSMember(t *testing.T) {
 		t.Fatalf("expected 401 INVALID_PIN, got %d: %v", rec.Code, resp)
 	}
 
-	// 4. Login with valid PIN -> 200 OK
+	// 4. Login with valid PIN -> 200 OK & signed token returned
 	rec, resp = doJSONReq(t, handleMobileAuthLogin, http.MethodPost, "/api/mobile/auth/login", MobileLoginReq{
 		Phone: "0812-9988-7766",
 		Pin:   "123456",
@@ -103,10 +103,19 @@ func TestMobileAuth_RegisterLoginAndClaimPOSMember(t *testing.T) {
 	if rec.Code != http.StatusOK || resp["success"] != true {
 		t.Fatalf("expected 200 on valid login, got %d: %v", rec.Code, resp)
 	}
+	mobileTok, _ := resp["token"].(string)
+	if mobileTok == "" {
+		t.Fatalf("expected signed mobile token on login, got %v", resp)
+	}
 
-	// 5. Fetch live profile after points updated at POS kasir
+	// 5. Fetch live profile with Bearer token after points updated at POS kasir
 	_, _ = mockDB.Exec("UPDATE members SET points=350, tier='gold' WHERE member_id=?", memberID)
-	rec, resp = doJSONReq(t, handleMobileAuthProfile, http.MethodGet, "/api/mobile/auth/profile?member_id="+memberID, nil)
+	profReq := httptest.NewRequest(http.MethodGet, "/api/mobile/auth/profile?member_id="+memberID, nil)
+	profReq.Header.Set("Authorization", "Bearer "+mobileTok)
+	rec = httptest.NewRecorder()
+	handleMobileAuthProfile(rec, profReq)
+	resp = map[string]interface{}{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on profile fetch, got %d: %v", rec.Code, resp)
 	}

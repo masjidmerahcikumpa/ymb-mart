@@ -31,6 +31,7 @@ interface AddressState {
   addAddress: (addr: Omit<CustomerAddress, 'id'>, memberId?: string) => Promise<void>;
   updateAddressCoords: (id: string, latitude: number, longitude: number, memberId?: string) => Promise<void>;
   deleteAddress: (id: string) => Promise<void>;
+  clearAddresses: () => Promise<void>;
 }
 
 async function persistAddresses(addresses: CustomerAddress[], selectedId: string) {
@@ -173,6 +174,15 @@ export const useAddressStore = create<AddressState>((set, get) => ({
       await deleteCustomerAddress(id);
     } catch (e) {
       console.warn('[AddressStore] deleteCustomerAddress error:', e);
+    }
+  },
+
+  clearAddresses: async () => {
+    set({ addresses: [], selectedId: '', isLoading: false });
+    try {
+      await AsyncStorage.removeItem(ADDRESS_STORAGE_KEY);
+    } catch (e) {
+      console.warn('[AddressStore] clearAddresses error:', e);
     }
   },
 }));

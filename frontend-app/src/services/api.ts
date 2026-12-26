@@ -17,8 +17,68 @@ export const API_BASE = ''
 
 let cachedCSRF: string | null = null
 
-export async function getCSRFToken(): Promise<string> {
-  if (cachedCSRF) return cachedCSRF
+const TAB_TOKEN_KEY = 'ymb_tab_session_token'
+const TAB_USER_KEY = 'ymb_tab_user'
+const ADMIN_TOKEN_KEY = 'ymb_admin_session_token'
+const ADMIN_USER_KEY = 'ymb_admin_user'
+const KASIR_TOKEN_KEY = 'ymb_kasir_session_token'
+const KASIR_USER_KEY = 'ymb_kasir_user'
+
+function roleStorageKeys(role?: string) {
+  if (role === 'admin') {
+    return { tokenKey: ADMIN_TOKEN_KEY, userKey: ADMIN_USER_KEY }
+  }
+  return { tokenKey: KASIR_TOKEN_KEY, userKey: KASIR_USER_KEY }
+}
+
+function hydrateTabSessionFromLocal() {
+  if (typeof window === 'undefined') return
+  const existing = sessionStorage.getItem(TAB_TOKEN_KEY)
+  if (existing) return
+
+  const path = window.location.pathname || ''
+  let preferredToken = ''
+  let preferredUser = ''
+
+  if (path.startsWith('/admin')) {
+    preferredToken = localStorage.getItem(ADMIN_TOKEN_KEY) || ''
+    preferredUser = localStorage.getItem(ADMIN_USER_KEY) || ''
+  } else if (path.startsWith('/kasir')) {
+    preferredToken = localStorage.getItem(KASIR_TOKEN_KEY) || localStorage.getItem(ADMIN_TOKEN_KEY) || ''
+    preferredUser = localStorage.getItem(KASIR_USER_KEY) || localStorage.getItem(ADMIN_USER_KEY) || ''
+  } else {
+    preferredToken = localStorage.getItem(KASIR_TOKEN_KEY) || localStorage.getItem(ADMIN_TOKEN_KEY) || ''
+    preferredUser = localStorage.getItem(KASIR_USER_KEY) || localStorage.getItem(ADMIN_USER_KEY) || ''
+  }
+
+  // One-time migration from legacy shared keys
+  if (!preferredToken) {
+    const legacyTok = localStorage.getItem('ymb_session_token') || ''
+    const legacyUser = localStorage.getItem('ymb_user') || ''
+    if (legacyTok && legacyUser) {
+      preferredToken = legacyTok
+      preferredUser = legacyUser
+      try {
+        const parsed = JSON.parse(legacyUser)
+        const keys = roleStorageKeys(parsed?.role)
+        localStorage.setItem(keys.tokenKey, legacyTok)
+        localStorage.setItem(keys.userKey, legacyUser)
+      } catch {
+        // ignore parse error
+      }
+      localStorage.removeItem('ymb_session_token')
+      localStorage.removeItem('ymb_user')
+    }
+  }
+
+  if (preferredToken && preferredUser) {
+    sessionStorage.setItem(TAB_TOKEN_KEY, preferredToken)
+    sessionStorage.setItem(TAB_USER_KEY, preferredUser)
+  }
+}
+
+export async function getCSRFToken(forceRefresh = false): Promise<string> {
+  if (cachedCSRF && !forceRefresh) return cachedCSRF
   try {
     const sessionToken = getSessionToken()
     const headers: Record<string, string> = {}
@@ -39,37 +99,82 @@ export async function getCSRFToken(): Promise<string> {
 }
 
 export function getSessionToken(): string {
-  return localStorage.getItem('ymb_session_token') || ''
+  hydrateTabSessionFromLocal()
+  return sessionStorage.getItem(TAB_TOKEN_KEY) || ''
+}
+
+export function getSavedUserRaw(): string | null {
+  hydrateTabSessionFromLocal()
+  return sessionStorage.getItem(TAB_USER_KEY)
 }
 
 export function setSessionToken(token: string) {
-  localStorage.setItem('ymb_session_token', token)
+  sessionStorage.setItem(TAB_TOKEN_KEY, token)
   cachedCSRF = null
 }
 
-export function clearSession() {
+export function setSessionAuth(token: string, user: { username: string; displayName: string; role: string }) {
+  const userStr = JSON.stringify(user)
+  sessionStorage.setItem(TAB_TOKEN_KEY, token)
+  sessionStorage.setItem(TAB_USER_KEY, userStr)
+  const { tokenKey, userKey } = roleStorageKeys(user.role)
+  localStorage.setItem(tokenKey, token)
+  localStorage.setItem(userKey, userStr)
   localStorage.removeItem('ymb_session_token')
   localStorage.removeItem('ymb_user')
   cachedCSRF = null
 }
 
+export function clearSession(role?: string) {
+  let targetRole = role
+  if (!targetRole) {
+    const raw = sessionStorage.getItem(TAB_USER_KEY)
+    if (raw) {
+      try {
+        targetRole = JSON.parse(raw)?.role
+      } catch {
+        // ignore
+      }
+    }
+  }
+  sessionStorage.removeItem(TAB_TOKEN_KEY)
+  sessionStorage.removeItem(TAB_USER_KEY)
+  if (targetRole) {
+    const { tokenKey, userKey } = roleStorageKeys(targetRole)
+    localStorage.removeItem(tokenKey)
+    localStorage.removeItem(userKey)
+  }
+  cachedCSRF = null
+}
+
+function shouldSkipAutoLogout(endpoint: string): boolean {
+  return (
+    endpoint.startsWith('/api/login') ||
+    endpoint.startsWith('/api/override/approve') ||
+    endpoint.startsWith('/api/presensi') ||
+    endpoint.startsWith('/api/change-password')
+  )
+}
+
 export async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  _retriedCSRF = false
 ): Promise<T> {
   const token = getSessionToken()
   const headers = new Headers(options.headers || {})
-  
+  const method = (options.method || 'GET').toUpperCase()
+
   headers.set('Content-Type', 'application/json')
   headers.set('Accept', 'application/json')
-  
+
   if (token) {
     headers.set('Authorization', token)
   }
 
   // Include CSRF token for mutating requests
-  if (options.method && ['POST', 'PUT', 'DELETE'].includes(options.method.toUpperCase())) {
-    const csrf = await getCSRFToken()
+  if (['POST', 'PUT', 'DELETE'].includes(method)) {
+    const csrf = await getCSRFToken(_retriedCSRF)
     if (csrf) {
       headers.set('X-CSRF-Token', csrf)
     }
@@ -82,7 +187,35 @@ export async function request<T>(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}))
-    throw new Error(errorBody.message || errorBody.error || `HTTP ${response.status}: ${response.statusText}`)
+    const errText = errorBody.message || errorBody.error || `HTTP ${response.status}: ${response.statusText}`
+
+    // Retry once on stale/invalid CSRF token
+    if (
+      response.status === 403 &&
+      !_retriedCSRF &&
+      ['POST', 'PUT', 'DELETE'].includes(method) &&
+      String(errText).toLowerCase().includes('csrf')
+    ) {
+      cachedCSRF = null
+      return request<T>(endpoint, options, true)
+    }
+
+    // Auto-logout and redirect on expired/invalid session (401)
+    if (response.status === 401 && !shouldSkipAutoLogout(endpoint) && typeof window !== 'undefined') {
+      const path = window.location.pathname || ''
+      const isPublicPage =
+        path.startsWith('/login') ||
+        path.startsWith('/customer') ||
+        path.startsWith('/presensi') ||
+        path.startsWith('/receipt')
+      if (!isPublicPage && getSessionToken()) {
+        clearSession()
+        window.dispatchEvent(new Event('ymb:unauthorized'))
+        window.location.href = `/login?redirect=${encodeURIComponent(path)}`
+      }
+    }
+
+    throw new Error(errText)
   }
 
   return response.json()

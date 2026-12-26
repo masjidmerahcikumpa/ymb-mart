@@ -247,9 +247,9 @@ flowchart TD
   3. Ubah pemuatan config di `main.go` & `embed.go` agar membaca file eksternal `config.json` di sebelah executable `.exe` atau environment variables (tanpa embed secret live ke Git publik).
   4. Gunakan `CSRF_SECRET` dari env (fallback random 32-byte kriptografis saat startup desktop, wajib env di Vercel) dan wajibkan `PAYMENT_WEBHOOK_SECRET` dari env tanpa hardcoded fallback di backend maupun mobile.
 - **Checklist**:
-  - [ ] User rotasi token Turso di dashboard & update Vercel env.
-  - [ ] Untrack `config.json` dari Git + update `.gitignore` + ubah loader di `main.go`/`embed.go`.
-  - [ ] Hapus hardcoded `csrfSecret` & `PAYMENT_WEBHOOK_SECRET` dari backend & mobile.
+  - [x] User rotasi token Turso di dashboard & update Vercel env.
+  - [x] Untrack `config.json` dari Git + update `.gitignore` + ubah loader di `main.go`/`embed.go`.
+  - [x] Hapus hardcoded `csrfSecret` & `PAYMENT_WEBHOOK_SECRET` dari backend & mobile.
 
 ### `W2-02` Tutup `GET`/`HEAD` Bypass di `requireCSRF` & Strict HTTP Method Check
 - **Severity**: `P0 Blocker`
@@ -266,9 +266,9 @@ flowchart TD
   1. Pisahkan middleware `requireAuth` dari `requireCSRF` agar autentikasi tidak pernah terlewati pada method apa pun.
   2. Terapkan helper `requireMethod(method, handler)` pada seluruh route mutasi (`POST`/`PUT`/`DELETE`) di `server.go` dan kembalikan `405 Method Not Allowed` untuk method lain.
 - **Checklist**:
-  - [ ] Pisahkan `requireAuth` dan `requireCSRF`.
-  - [ ] Tambahkan enforcement `r.Method` (`405`) di semua route mutasi POS, Admin, dan Mobile.
-  - [ ] Tambah unit test negatif: `GET /api/shifts/close`, `GET /api/checkout`, `GET /api/shifts/open`, `GET /api/override/approve` wajib `405`/`401`.
+  - [x] Pisahkan `requireAuth` dan `requireCSRF`.
+  - [x] Tambahkan enforcement `r.Method` (`405`) di semua route mutasi POS, Admin, dan Mobile.
+  - [x] Tambah unit test negatif: `GET /api/shifts/close`, `GET /api/checkout`, `GET /api/shifts/open`, `GET /api/override/approve` wajib `405`/`401`.
 
 ### `W2-03` Tutup Exploit Checkout Mobile Rp 0 & Validasi Harga Virtual Item POS
 - **Severity**: `P0 Blocker`
@@ -280,9 +280,9 @@ flowchart TD
   1. Validasi `it.Qty > 0`, `req.InfaqAmount >= 0`, dan abaikan/tolak `req.VoucherDiscount > 0` sampai mekanisme kode voucher server-side tersedia.
   2. Batasi virtual item POS (`ProductID <= 0`) hanya untuk kategori whitelist (E-Trans / Infaq) dengan validasi harga `> 0`.
 - **Checklist**:
-  - [ ] Validasi `qty > 0`, `infaq_amount >= 0`, tolak `voucher_discount` tak terverifikasi.
-  - [ ] Batasi dan validasi virtual item di `handleCheckout`.
-  - [ ] Tambah unit test exploit Rp 0 (infaq negatif, voucher besar, qty negatif).
+  - [x] Validasi `qty > 0`, `infaq_amount >= 0`, tolak `voucher_discount` tak terverifikasi.
+  - [x] Batasi dan validasi virtual item di `handleCheckout`.
+  - [x] Tambah unit test exploit Rp 0 (infaq negatif, voucher besar, qty negatif).
 
 ### `W2-04` Auth Token Mobile (Signed Session/JWT) & Tutup Semua IDOR `/api/mobile/*`
 - **Severity**: `P1 Critical`
@@ -302,10 +302,10 @@ flowchart TD
   5. Ganti `'GUEST-0000'` menjadi UUID per-perangkat atau nonaktifkan query history untuk guest.
   6. Bersihkan `useAddressStore` dan `useCartStore` saat `logout()`.
 - **Checklist**:
-  - [ ] Implementasi token sesi member di `mobile_auth.go` + `mobile/src/services/api.ts`.
-  - [ ] Tutup IDOR di seluruh endpoint `/api/mobile/*` dan lindungi endpoint admin/kasir dengan auth + CSRF.
-  - [ ] Perbaiki query `phone`/`member_id` (`OR` + normalisasi) dan hapus kolisi `GUEST-0000`.
-  - [ ] Tambah verifikasi aktivasi member lama & bersihkan state cart/alamat saat logout.
+  - [x] Implementasi token sesi member di `mobile_auth.go` + `mobile/src/services/api.ts`.
+  - [x] Tutup IDOR di seluruh endpoint `/api/mobile/*` dan lindungi endpoint admin/kasir dengan auth + CSRF.
+  - [x] Perbaiki query `phone`/`member_id` (`OR` + normalisasi) dan hapus kolisi `GUEST-0000`.
+  - [x] Tambah verifikasi aktivasi member lama & bersihkan state cart/alamat saat logout.
 
 ### `W2-05` Lindungi Endpoint Admin/Sensitif, Tutup Kebocoran Secret & Aktifkan Rate Limiter
 - **Severity**: `P1 Critical`
@@ -330,10 +330,10 @@ flowchart TD
   7. Jadikan token Price Override single-use (nonce tersimpan/TTL pendek 15 menit) dan batasi diskon kasir tanpa approval manajer.
   8. Tambahkan `X-Signature`, `X-Api-Key` ke `Access-Control-Allow-Headers`.
 - **Checklist**:
-  - [ ] Strip `ai_webhook_secret` dari `GET /api/settings` & harden `POST /api/ai/webhook`.
-  - [ ] Pasang auth/RBAC di semua endpoint sensitif & `display_token`/auth di `/api/ws-broadcast`.
-  - [ ] Aktifkan `checkRateLimit()` di semua endpoint auth/PIN/presensi.
-  - [ ] Fix `handleChangePassword`, audit username riil, validasi QR Presensi, dan single-use override token.
+  - [x] Strip `ai_webhook_secret` dari `GET /api/settings` & harden `POST /api/ai/webhook`.
+  - [x] Pasang auth/RBAC di semua endpoint sensitif & `display_token`/auth di `/api/ws-broadcast`.
+  - [x] Aktifkan `checkRateLimit()` di semua endpoint auth/PIN/presensi.
+  - [x] Fix `handleChangePassword`, audit username riil, validasi QR Presensi, dan single-use override token.
 
 ### `W2-06` Stabilitas Session Local/Vercel & Isolasi Sesi Tab Admin vs Kasir
 - **Severity**: `P1 Critical`
@@ -350,9 +350,9 @@ flowchart TD
   3. Pisahkan key storage sesi per konteks (`/admin` vs `/kasir`) atau gunakan `sessionStorage` + expiry eksplisit.
   4. Tambahkan interceptor `401` (clear session & redirect `/login`) dan `403 CSRF` (refresh `csrf-token` & retry 1x) di `api.ts`.
 - **Checklist**:
-  - [ ] Fallback DB di `getSessionInfo()` + sinkron `active_sessions` write di Vercel.
-  - [ ] Ikat shift/checkout ke user sesi terautentikasi.
-  - [ ] Pisahkan namespace sesi Admin vs Kasir + auto-logout `401` + auto-refresh CSRF `403`.
+  - [x] Fallback DB di `getSessionInfo()` + sinkron `active_sessions` write di Vercel.
+  - [x] Ikat shift/checkout ke user sesi terautentikasi.
+  - [x] Pisahkan namespace sesi Admin vs Kasir + auto-logout `401` + auto-refresh CSRF `403`.
 
 ---
 

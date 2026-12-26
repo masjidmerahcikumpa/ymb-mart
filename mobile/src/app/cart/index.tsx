@@ -141,6 +141,7 @@ export default function CartScreen() {
     fulfillment === 'delivery' && (!hasAddressGps || isOutOfDeliveryRange);
 
   // User authentication
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const authUser = useAuthStore((state) => state.user);
 
   const handleDetectCurrentGps = async () => {
@@ -249,7 +250,7 @@ export default function CartScreen() {
     setIsSubmittingOrder(true);
     try {
       const payload = {
-        member_id: authUser?.memberId || '',
+        member_id: isAuthenticated ? authUser?.memberId || '' : '',
         customer_name: selectedAddress?.recipientName || authUser?.name || 'Pelanggan Baiturrahman',
         customer_phone: selectedAddress?.phone || authUser?.phone || '081234567890',
         fulfillment_type: fulfillment,

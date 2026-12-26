@@ -8,7 +8,6 @@ on:
       - '*.go'
       - 'go.mod'
       - 'go.sum'
-      - 'config.json'
       - 'rsrc_windows_amd64.syso'
       - 'frontend/**'
       - 'frontend-app/src/**'

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { setSessionToken, clearSession, getSessionToken } from '@/services/api'
+import { setSessionAuth, clearSession, getSessionToken, getSavedUserRaw } from '@/services/api'
 
 export interface AuthUser {
   username: string
@@ -15,9 +15,9 @@ interface AuthState {
   logout: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => {
+export const useAuthStore = create<AuthState>((set, get) => {
   const savedToken = getSessionToken()
-  const savedUserStr = localStorage.getItem('ymb_user')
+  const savedUserStr = getSavedUserRaw()
   let savedUser: AuthUser | null = null
   if (savedUserStr) {
     try {
@@ -27,17 +27,22 @@ export const useAuthStore = create<AuthState>((set) => {
     }
   }
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('ymb:unauthorized', () => {
+      set({ isAuthenticated: false, token: null, user: null })
+    })
+  }
+
   return {
     isAuthenticated: Boolean(savedToken && savedUser),
     user: savedUser,
     token: savedToken || null,
     login: (token: string, user: AuthUser) => {
-      setSessionToken(token)
-      localStorage.setItem('ymb_user', JSON.stringify(user))
+      setSessionAuth(token, user)
       set({ isAuthenticated: true, token, user })
     },
     logout: () => {
-      clearSession()
+      clearSession(get().user?.role)
       set({ isAuthenticated: false, token: null, user: null })
     },
   }

@@ -102,6 +102,7 @@ func TestPushNotifications(t *testing.T) {
 	}()
 
 	router := setupRouter()
+	memberTok := generateMobileToken("YMB-PUSH1", "081234567890")
 
 	// 1. Test POST /api/mobile/push-token (Validation: missing token returns 400)
 	{
@@ -110,6 +111,7 @@ func TestPushNotifications(t *testing.T) {
 			"push_token":     "",
 		})
 		req := httptest.NewRequest("POST", "/api/mobile/push-token", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+memberTok)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
@@ -127,6 +129,7 @@ func TestPushNotifications(t *testing.T) {
 			"device_name":    "Pixel 8 Pro",
 		})
 		req := httptest.NewRequest("POST", "/api/mobile/push-token", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+memberTok)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 

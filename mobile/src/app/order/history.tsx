@@ -88,6 +88,7 @@ function mapBackendOrderToPlacedOrder(bo: BackendOrder): PlacedOrder {
 export default function OrderHistoryScreen() {
   const router = useRouter();
 
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const authUser = useAuthStore((state) => state.user);
   const localOrders = useCartStore((state) => state.orders);
   const reorderItems = useCartStore((state) => state.reorderItems);
@@ -98,6 +99,10 @@ export default function OrderHistoryScreen() {
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<PlacedOrder | null>(null);
 
   const loadHistory = useCallback(async () => {
+    if (!isAuthenticated) {
+      setBackendOrders([]);
+      return;
+    }
     try {
       const data = await fetchOrdersHistory({
         phone: authUser?.phone,
@@ -109,7 +114,7 @@ export default function OrderHistoryScreen() {
     } catch (err) {
       console.warn('Error loading order history:', err);
     }
-  }, [authUser?.phone, authUser?.memberId]);
+  }, [isAuthenticated, authUser?.phone, authUser?.memberId]);
 
   useEffect(() => {
     loadHistory();

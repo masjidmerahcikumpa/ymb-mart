@@ -4,9 +4,11 @@ import {
   loginMobileMember,
   registerMobileMember,
   fetchMobileMemberProfile,
+  setMobileAuthToken,
   MobileMemberDTO,
 } from '@/services/api';
 import { useAddressStore } from '@/stores/useAddressStore';
+import { useCartStore } from '@/stores/useCartStore';
 
 const AUTH_STORAGE_KEY = 'ymb_mart_member_session_v1';
 
@@ -24,7 +26,7 @@ export interface UserProfile {
 const GUEST_USER: UserProfile = {
   name: 'Tamu Baiturrahman',
   phone: '',
-  memberId: 'GUEST-0000',
+  memberId: '',
   tier: 'REGULER',
   points: 0,
 };
@@ -41,14 +43,14 @@ function mapMemberDTO(m: MobileMemberDTO): UserProfile {
   };
 }
 
-async function persistSession(isAuthenticated: boolean, user: UserProfile) {
+async function persistSession(isAuthenticated: boolean, user: UserProfile, token: string | null = null) {
   try {
     if (!isAuthenticated) {
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
     } else {
       await AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ isAuthenticated, user })
+        JSON.stringify({ isAuthenticated, user, token })
       );
     }
   } catch (err) {
@@ -66,6 +68,7 @@ export interface AuthActionResult {
 interface AuthState {
   isAuthenticated: boolean;
   isHydrated: boolean;
+  token: string | null;
   user: UserProfile;
   hydrateAuth: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -85,6 +88,7 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isHydrated: false,
+  token: null,
   user: GUEST_USER,
 
   hydrateAuth: async () => {
@@ -92,9 +96,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed?.isAuthenticated && parsed?.user?.memberId) {
+        if (parsed?.isAuthenticated && parsed?.user?.memberId && parsed?.token) {
+          setMobileAuthToken(parsed.token);
           set({
             isAuthenticated: true,
+            token: parsed.token,
             user: parsed.user,
             isHydrated: true,
           });
@@ -110,23 +116,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       console.warn('[AuthStore] hydrateAuth error:', err);
     }
-    set({ isHydrated: true });
+    setMobileAuthToken(null);
+    set({ isAuthenticated: false, token: null, user: GUEST_USER, isHydrated: true });
   },
 
   refreshProfile: async () => {
-    const { isAuthenticated, user } = get();
-    if (!isAuthenticated || (!user.memberId && !user.phone)) return;
+    const { isAuthenticated, token, user } = get();
+    if (!isAuthenticated || !token || (!user.memberId && !user.phone)) return;
     const res = await fetchMobileMemberProfile(user.memberId, user.phone);
     if (res.success && res.member) {
       const updated = mapMemberDTO(res.member);
       set({ user: updated });
-      await persistSession(true, updated);
+      await persistSession(true, updated, token);
     }
   },
 
   login: async (phone: string, pin: string) => {
     const res = await loginMobileMember(phone, pin);
-    if (!res.success || !res.member) {
+    if (!res.success || !res.member || !res.token) {
       return {
         success: false,
         error: res.error || 'Gagal masuk. Periksa nomor HP dan PIN Anda.',
@@ -134,8 +141,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
     }
     const profile = mapMemberDTO(res.member);
-    set({ isAuthenticated: true, user: profile });
-    await persistSession(true, profile);
+    setMobileAuthToken(res.token);
+    set({ isAuthenticated: true, token: res.token, user: profile });
+    await persistSession(true, profile, res.token);
     useAddressStore
       .getState()
       .loadAddresses(profile.phone, profile.memberId)
@@ -145,7 +153,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   register: async (payload) => {
     const res = await registerMobileMember(payload);
-    if (!res.success || !res.member) {
+    if (!res.success || !res.member || !res.token) {
       return {
         success: false,
         error: res.error || 'Gagal mendaftar member baru.',
@@ -153,8 +161,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
     }
     const profile = mapMemberDTO(res.member);
-    set({ isAuthenticated: true, user: profile });
-    await persistSession(true, profile);
+    setMobileAuthToken(res.token);
+    set({ isAuthenticated: true, token: res.token, user: profile });
+    await persistSession(true, profile, res.token);
     useAddressStore
       .getState()
       .loadAddresses(profile.phone, profile.memberId)
@@ -163,11 +172,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    setMobileAuthToken(null);
     set({
       isAuthenticated: false,
+      token: null,
       user: GUEST_USER,
     });
-    await persistSession(false, GUEST_USER);
+    await persistSession(false, GUEST_USER, null);
+    await useAddressStore.getState().clearAddresses();
+    useCartStore.getState().resetAll();
   },
 
   deductPoints: (amount: number) => {
@@ -176,7 +189,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const updated = { ...get().user, points: current - amount };
     set({ user: updated });
     if (get().isAuthenticated) {
-      persistSession(true, updated).catch(() => {});
+      persistSession(true, updated, get().token).catch(() => {});
     }
     return true;
   },
@@ -185,7 +198,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const updated = { ...get().user, points: get().user.points + amount };
     set({ user: updated });
     if (get().isAuthenticated) {
-      persistSession(true, updated).catch(() => {});
+      persistSession(true, updated, get().token).catch(() => {});
     }
   },
 
@@ -193,7 +206,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const updated = { ...get().user, ...updates };
     set({ user: updated });
     if (get().isAuthenticated) {
-      persistSession(true, updated).catch(() => {});
+      persistSession(true, updated, get().token).catch(() => {});
     }
   },
 }));

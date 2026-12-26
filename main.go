@@ -45,12 +45,12 @@ func createSession(role string, username string) string {
 	}
 	sessionsMu.Unlock()
 
-	// Persist to DB for serverless/distributed environments (like Vercel)
+	// Persist synchronously to DB for serverless/distributed environments (like Vercel)
 	if db != nil {
-		go func() {
-			db.Exec("INSERT OR REPLACE INTO active_sessions (token, role, username, expires_at) VALUES (?, ?, ?, ?)",
-				token, role, username, expiresAt.Format(time.RFC3339))
-		}()
+		if _, err := db.Exec("INSERT OR REPLACE INTO active_sessions (token, role, username, expires_at) VALUES (?, ?, ?, ?)",
+			token, role, username, expiresAt.Format(time.RFC3339)); err != nil {
+			fmt.Printf("[Session] Failed to persist session: %v\n", err)
+		}
 	}
 	return token
 }
@@ -104,7 +104,25 @@ func deleteSession(token string) {
 	delete(sessions, token)
 	sessionsMu.Unlock()
 	if db != nil {
-		go db.Exec("DELETE FROM active_sessions WHERE token=?", token)
+		db.Exec("DELETE FROM active_sessions WHERE token=?", token)
+	}
+}
+
+func revokeUserSessions(username, exceptToken string) {
+	exceptToken = normalizeSessionToken(exceptToken)
+	sessionsMu.Lock()
+	for token, s := range sessions {
+		if s.username == username && token != exceptToken {
+			delete(sessions, token)
+		}
+	}
+	sessionsMu.Unlock()
+	if db != nil {
+		if exceptToken != "" {
+			db.Exec("DELETE FROM active_sessions WHERE username=? AND token!=?", username, exceptToken)
+		} else {
+			db.Exec("DELETE FROM active_sessions WHERE username=?", username)
+		}
 	}
 }
 
@@ -113,7 +131,7 @@ func cleanupSessions() {
 		time.Sleep(5 * time.Minute)
 		now := time.Now()
 
-		// Clean expired sessions
+		// Clean expired sessions in memory & DB
 		sessionsMu.Lock()
 		for token, s := range sessions {
 			if now.After(s.expiresAt) {
@@ -121,6 +139,10 @@ func cleanupSessions() {
 			}
 		}
 		sessionsMu.Unlock()
+		if db != nil {
+			db.Exec("DELETE FROM active_sessions WHERE expires_at < ?", now.Format(time.RFC3339))
+		}
+		pruneUsedOverrideTokens()
 
 		// Clean expired CSRF tokens
 		csrfTokens.Lock()
@@ -334,16 +356,17 @@ func initDB() {
 	tursoURL := os.Getenv("TURSO_DATABASE_URL")
 	tursoToken := os.Getenv("TURSO_AUTH_TOKEN")
 	
-	// Fallback: read from embedded config.json
+	// Fallback: read from external config.json (never embedded in binary/git)
 	if tursoURL == "" || tursoToken == "" {
-		var cfg struct {
-			TursoURL   string `json:"turso_url"`
-			TursoToken string `json:"turso_token"`
-		}
-		if json.Unmarshal(configJSON, &cfg) == nil && cfg.TursoURL != "" {
-			if tursoURL == "" { tursoURL = cfg.TursoURL }
-			if tursoToken == "" { tursoToken = cfg.TursoToken }
-			fmt.Printf("[POS] Config loaded from embedded config.json\n")
+		extURL, extToken := loadExternalConfig()
+		if extURL != "" || extToken != "" {
+			if tursoURL == "" {
+				tursoURL = extURL
+			}
+			if tursoToken == "" {
+				tursoToken = extToken
+			}
+			fmt.Printf("[POS] Config loaded from external config.json\n")
 		}
 	}
 

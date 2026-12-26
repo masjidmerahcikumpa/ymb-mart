@@ -300,7 +300,8 @@ func TestWave1_AdminConfirmOnlinePayment_RecordsLedgerAndPoints(t *testing.T) {
 	mockDB, cleanup := setupWave1TestDB(t)
 	defer cleanup()
 
-	rec, resp := postMobileOrder(t, MobileOrderReq{
+	memberTok := generateMobileToken("YMB-MEM1", "08123456789")
+	orderBody, _ := json.Marshal(MobileOrderReq{
 		CustomerName:    "Budi",
 		CustomerPhone:   "08123456789",
 		MemberID:        "YMB-MEM1",
@@ -309,6 +310,13 @@ func TestWave1_AdminConfirmOnlinePayment_RecordsLedgerAndPoints(t *testing.T) {
 		InfaqAmount:     2000,
 		Items:           []MobileOrderItemReq{{ProductID: 1, Qty: 2}},
 	})
+	orderReq := httptest.NewRequest(http.MethodPost, "/api/mobile/orders", bytes.NewReader(orderBody))
+	orderReq.Header.Set("Content-Type", "application/json")
+	orderReq.Header.Set("Authorization", "Bearer "+memberTok)
+	rec := httptest.NewRecorder()
+	handleMobileCreateOrder(rec, orderReq)
+	resp := map[string]interface{}{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create order: %d %v", rec.Code, resp)
 	}
@@ -377,6 +385,7 @@ func TestWave1_CancelAwaitingVerification_AndStateMachine(t *testing.T) {
 		t.Fatalf("create order: %d %v", rec.Code, resp)
 	}
 	orderNo := resp["order_no"].(string)
+	orderTok, _ := resp["order_token"].(string)
 
 	// Unpaid cannot jump to completed
 	rec, _ = doJSONReq(t, handleMobileUpdateOrderStatus, http.MethodPost, "/api/mobile/orders/status", map[string]string{
@@ -386,12 +395,15 @@ func TestWave1_CancelAwaitingVerification_AndStateMachine(t *testing.T) {
 		t.Fatalf("expected 400 jumping unpaid->completed, got %d", rec.Code)
 	}
 
-	// Move to awaiting_verification
-	rec, _ = doJSONReq(t, handleMobileConfirmTransfer, http.MethodPost, "/api/mobile/orders/confirm-transfer", map[string]string{
-		"order_no": orderNo,
-	})
+	// Move to awaiting_verification (buyer holds X-Order-Token)
+	ctBody, _ := json.Marshal(map[string]string{"order_no": orderNo})
+	ctReq := httptest.NewRequest(http.MethodPost, "/api/mobile/orders/confirm-transfer", bytes.NewReader(ctBody))
+	ctReq.Header.Set("Content-Type", "application/json")
+	ctReq.Header.Set("X-Order-Token", orderTok)
+	rec = httptest.NewRecorder()
+	handleMobileConfirmTransfer(rec, ctReq)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("confirm transfer: %d", rec.Code)
+		t.Fatalf("confirm transfer: %d (%s)", rec.Code, rec.Body.String())
 	}
 
 	// Authenticated staff can cancel awaiting_verification & release reserved_stock

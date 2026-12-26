@@ -80,162 +80,208 @@ func setupRouter() *http.ServeMux {
 		}
 	}
 
-	// API routes
-	mux.HandleFunc("/api/login", handleLogin)
-	mux.HandleFunc("/api/csrf-token", handleGetCSRFToken)
-	mux.HandleFunc("/api/logout", handleLogout)
-	mux.HandleFunc("/api/change-password", requireCSRF(handleChangePassword))
-	mux.HandleFunc("/api/users", requireCSRF(adminOnly(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			handleAddCashier(w, r)
-		} else {
-			handleGetUsers(w, r)
+	requireMethod := func(method string, next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != method {
+				jsonResponse(w, map[string]string{"error": "Method not allowed"}, http.StatusMethodNotAllowed)
+				return
+			}
+			next(w, r)
 		}
-	})))
-	mux.HandleFunc("/api/users/", requireCSRF(adminOnly(func(w http.ResponseWriter, r *http.Request) {
+	}
+
+	methodNotAllowed := func(w http.ResponseWriter) {
+		jsonResponse(w, map[string]string{"error": "Method not allowed"}, http.StatusMethodNotAllowed)
+	}
+
+	// API routes
+	mux.HandleFunc("/api/login", requireMethod("POST", handleLogin))
+	mux.HandleFunc("/api/csrf-token", requireMethod("GET", handleGetCSRFToken))
+	mux.HandleFunc("/api/logout", requireMethod("POST", handleLogout))
+	mux.HandleFunc("/api/change-password", requireMethod("POST", requireAuthHandler(requireCSRF(handleChangePassword))))
+	mux.HandleFunc("/api/users", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			adminOnly(requireCSRF(handleAddCashier))(w, r)
+		} else if r.Method == "GET" {
+			adminOnly(handleGetUsers)(w, r)
+		} else {
+			methodNotAllowed(w)
+		}
+	})
+	mux.HandleFunc("/api/users/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" && r.Method != "PUT" {
+			methodNotAllowed(w)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/toggle") || strings.HasSuffix(r.URL.Path, "/toggle-status") {
-			handleToggleUserStatus(w, r)
+			adminOnly(requireCSRF(handleToggleUserStatus))(w, r)
 		} else if strings.HasSuffix(r.URL.Path, "/reset-pin") {
-			handleResetUserPIN(w, r)
+			adminOnly(requireCSRF(handleResetUserPIN))(w, r)
 		} else {
 			http.NotFound(w, r)
 		}
-	})))
+	})
 	mux.HandleFunc("/api/products", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			handleGetProducts(w, r)
 		} else if r.Method == "POST" {
-			requireCSRF(adminOnly(handleAddProduct))(w, r)
+			adminOnly(requireCSRF(handleAddProduct))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
 	mux.HandleFunc("/api/products/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/movements") {
-			handleProductMovements(w, r)
+			if r.Method == "GET" {
+				requireAuthHandler(handleProductMovements)(w, r)
+			} else {
+				methodNotAllowed(w)
+			}
 		} else if r.Method == "PUT" {
-			requireCSRF(adminOnly(handleUpdateProduct))(w, r)
+			adminOnly(requireCSRF(handleUpdateProduct))(w, r)
 		} else if r.Method == "DELETE" {
-			requireCSRF(adminOnly(handleDeleteProduct))(w, r)
+			adminOnly(requireCSRF(handleDeleteProduct))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
 	mux.HandleFunc("/api/categories", handleGetCategories)
-	mux.HandleFunc("/api/shifts/open", requireCSRF(handleOpenShift))
-	mux.HandleFunc("/api/shifts/active", handleGetActiveShifts)
-	mux.HandleFunc("/api/shifts/current", handleGetCurrentShift)
-	mux.HandleFunc("/api/shifts/close", requireCSRF(handleCloseCurrentShift))
-	mux.HandleFunc("/api/shifts", requireCSRF(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/shifts/open", requireMethod("POST", requireAuthHandler(requireCSRF(handleOpenShift))))
+	mux.HandleFunc("/api/shifts/active", requireMethod("GET", requireAuthHandler(handleGetActiveShifts)))
+	mux.HandleFunc("/api/shifts/current", requireMethod("GET", requireAuthHandler(handleGetCurrentShift)))
+	mux.HandleFunc("/api/shifts/close", requireMethod("POST", requireAuthHandler(requireCSRF(handleCloseCurrentShift))))
+	mux.HandleFunc("/api/shifts", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
-			handleOpenShift(w, r)
+			requireAuthHandler(requireCSRF(handleOpenShift))(w, r)
+		} else if r.Method == "GET" {
+			requireAuthHandler(handleGetShifts)(w, r)
 		} else {
-			handleGetShifts(w, r)
+			methodNotAllowed(w)
 		}
-	}))
+	})
 	mux.HandleFunc("/api/shifts/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			if strings.HasSuffix(r.URL.Path, "/close-self") {
-				requireCSRF(handleCloseShiftSelf)(w, r)
-			} else {
-				requireCSRF(adminOnly(handleCloseShift))(w, r)
-			}
+		if r.Method != "POST" {
+			methodNotAllowed(w)
+			return
 		}
-	})
-	mux.HandleFunc("/api/cash/drop", requireCSRF(handleCashDrop))
-	mux.HandleFunc("/api/cash/in", requireCSRF(handleCashIn))
-	mux.HandleFunc("/api/cash/log", handleGetCashLog)
-	mux.HandleFunc("/api/cash/log/", handleGetCashLog)
-	mux.HandleFunc("/api/members", requireCSRF(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" {
-			handleGetMembers(w, r)
-		} else if r.Method == "POST" {
-			handleAddMember(w, r)
-		}
-	}))
-	mux.HandleFunc("/api/members/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/transactions") {
-			handleMemberTransactions(w, r)
+		if strings.HasSuffix(r.URL.Path, "/close-self") {
+			requireAuthHandler(requireCSRF(handleCloseShiftSelf))(w, r)
 		} else {
-			handleGetMember(w, r)
+			adminOnly(requireCSRF(handleCloseShift))(w, r)
 		}
 	})
-	mux.HandleFunc("/api/checkout", requireCSRF(handleCheckout))
-	mux.HandleFunc("/api/override/approve", requireCSRF(handleApprovePriceOverride))
-	mux.HandleFunc("/api/hold", requireCSRF(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/cash/drop", requireMethod("POST", requireAuthHandler(requireCSRF(handleCashDrop))))
+	mux.HandleFunc("/api/cash/in", requireMethod("POST", requireAuthHandler(requireCSRF(handleCashIn))))
+	mux.HandleFunc("/api/cash/log", requireMethod("GET", requireAuthHandler(handleGetCashLog)))
+	mux.HandleFunc("/api/cash/log/", requireMethod("GET", requireAuthHandler(handleGetCashLog)))
+	mux.HandleFunc("/api/members", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			handleGetHolds(w, r)
+			requireAuthHandler(handleGetMembers)(w, r)
 		} else if r.Method == "POST" {
-			handleHold(w, r)
-		}
-	}))
-	mux.HandleFunc("/api/holds/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "DELETE" {
-			requireCSRF(handleDeleteHold)(w, r)
+			requireAuthHandler(requireCSRF(handleAddMember))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
-	mux.HandleFunc("/api/transactions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/members/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			methodNotAllowed(w)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/transactions") {
+			requireAuthHandler(handleMemberTransactions)(w, r)
+		} else {
+			requireAuthHandler(handleGetMember)(w, r)
+		}
+	})
+	mux.HandleFunc("/api/checkout", requireMethod("POST", requireAuthHandler(requireCSRF(handleCheckout))))
+	mux.HandleFunc("/api/override/approve", requireMethod("POST", requireAuthHandler(requireCSRF(handleApprovePriceOverride))))
+	mux.HandleFunc("/api/hold", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			handleGetTransactions(w, r)
+			requireAuthHandler(handleGetHolds)(w, r)
+		} else if r.Method == "POST" {
+			requireAuthHandler(requireCSRF(handleHold))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
+	mux.HandleFunc("/api/holds/", requireMethod("DELETE", requireAuthHandler(requireCSRF(handleDeleteHold))))
+	mux.HandleFunc("/api/transactions", requireMethod("GET", requireAuthHandler(handleGetTransactions)))
 	mux.HandleFunc("/api/transactions/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "PUT" || r.Method == "POST" {
-			requireCSRF(adminOnly(handleVoidTransaction))(w, r)
+			adminOnly(requireCSRF(handleVoidTransaction))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
 	mux.HandleFunc("/api/stats", requireAuthHandler(handleGetStats))
 	mux.HandleFunc("/api/sales-trend", requireAuthHandler(handleSalesTrend))
 	mux.HandleFunc("/api/payment-breakdown", requireAuthHandler(handlePaymentBreakdown))
-	mux.HandleFunc("/api/daily-report", handleDailyReport)
-	mux.HandleFunc("/api/stock-report", handleStockReport)
+	mux.HandleFunc("/api/daily-report", requireMethod("GET", requireAuthHandler(handleDailyReport)))
+	mux.HandleFunc("/api/stock-report", requireMethod("GET", requireAuthHandler(handleStockReport)))
 	mux.HandleFunc("/api/reports/etrans", adminOnly(handleGetETransReport))
 	mux.HandleFunc("/api/reports/shifts/export-csv", adminOnly(handleExportShiftsCSV))
 	mux.HandleFunc("/api/reports/inventory/export-csv", adminOnly(handleExportInventoryCSV))
 	mux.HandleFunc("/api/shifts/export", adminOnly(handleExportShiftsCSV))
 	mux.HandleFunc("/api/inventory/export", adminOnly(handleExportInventoryCSV))
-	mux.HandleFunc("/api/e-voucher", requireCSRF(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/e-voucher", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			handleGetEVouchers(w, r)
+			requireAuthHandler(handleGetEVouchers)(w, r)
 		} else if r.Method == "POST" {
-			handleEVoucher(w, r)
+			requireAuthHandler(requireCSRF(handleEVoucher))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
-	}))
+	})
 	mux.HandleFunc("/api/quick-access", handleQuickAccess)
 	mux.HandleFunc("/api/receipt/", handleReceipt)
-	mux.HandleFunc("/api/alerts/low-stock", handleLowStock)
+	mux.HandleFunc("/api/alerts/low-stock", requireMethod("GET", requireAuthHandler(handleLowStock)))
 	mux.HandleFunc("/api/backup", adminOnly(handleBackup))
-	mux.HandleFunc("/api/restore", requireCSRF(adminOnly(handleRestore)))
-	mux.HandleFunc("/api/ai/webhook", handleAIWebhook)
-	mux.HandleFunc("/api/display-token", handleGenerateDisplayToken)
-	mux.HandleFunc("/api/stock-adjustment", requireCSRF(adminOnly(handleStockAdjustment)))
-	mux.HandleFunc("/api/stock-opname", requireCSRF(adminOnly(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" { handleListStockOpname(w, r) } else { handleCreateStockOpname(w, r) }
-	})))
-	mux.HandleFunc("/api/stock-opname/submit/", requireCSRF(adminOnly(handleSubmitStockOpname)))
-	mux.HandleFunc("/api/stock-opname/apply/", requireCSRF(adminOnly(handleApplyStockOpname)))
-	mux.HandleFunc("/api/stock-opname/", requireCSRF(adminOnly(handleGetStockOpname)))
+	mux.HandleFunc("/api/restore", requireMethod("POST", adminOnly(requireCSRF(handleRestore))))
+	mux.HandleFunc("/api/ai/webhook", requireMethod("POST", handleAIWebhook))
+	mux.HandleFunc("/api/display-token", requireAuthHandler(handleGenerateDisplayToken))
+	mux.HandleFunc("/api/stock-adjustment", requireMethod("POST", adminOnly(requireCSRF(handleStockAdjustment))))
+	mux.HandleFunc("/api/stock-opname", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			adminOnly(handleListStockOpname)(w, r)
+		} else if r.Method == "POST" {
+			adminOnly(requireCSRF(handleCreateStockOpname))(w, r)
+		} else {
+			methodNotAllowed(w)
+		}
+	})
+	mux.HandleFunc("/api/stock-opname/submit/", requireMethod("POST", adminOnly(requireCSRF(handleSubmitStockOpname))))
+	mux.HandleFunc("/api/stock-opname/apply/", requireMethod("POST", adminOnly(requireCSRF(handleApplyStockOpname))))
+	mux.HandleFunc("/api/stock-opname/", requireMethod("GET", adminOnly(handleGetStockOpname)))
 	mux.HandleFunc("/api/ai/restock-candidates", adminOnly(handleRestockCandidates))
 	mux.HandleFunc("/api/ai/report", adminOnly(handleAIReport))
 	mux.HandleFunc("/api/ai/settings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			handleGetAISettings(w, r)
+			adminOnly(handleGetAISettings)(w, r)
 		} else if r.Method == "PUT" {
-			requireCSRF(adminOnly(handleUpdateAISettings))(w, r)
+			adminOnly(requireCSRF(handleUpdateAISettings))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			handleGetSettings(w, r)
 		} else if r.Method == "PUT" || r.Method == "POST" {
-			requireCSRF(adminOnly(handleUpdateSettings))(w, r)
+			adminOnly(requireCSRF(handleUpdateSettings))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
-	mux.HandleFunc("/api/presensi/qr-token", handleGetPresensiQRToken)
-	mux.HandleFunc("/api/presensi/today", handleGetPresensiToday)
+	mux.HandleFunc("/api/presensi/qr-token", requireMethod("GET", handleGetPresensiQRToken))
+	mux.HandleFunc("/api/presensi/today", requireMethod("GET", handleGetPresensiToday))
 	mux.HandleFunc("/api/presensi", handlePresensi)
 	mux.HandleFunc("/api/sync/status", handleGetSyncStatus)
-	mux.HandleFunc("/api/sync/trigger", handleTriggerSync)
+	mux.HandleFunc("/api/sync/trigger", requireMethod("POST", requireAuthHandler(requireCSRF(handleTriggerSync))))
 	mux.HandleFunc("/api/system/update-check", adminOnly(handleCheckUpdate))
-	mux.HandleFunc("/api/system/update-apply", requireCSRF(adminOnly(handleApplyUpdate)))
-	mux.HandleFunc("/api/ws-broadcast", handleWSBroadcast)
-	mux.HandleFunc("/api/customer-display/state", handleGetCustomerDisplayState)
+	mux.HandleFunc("/api/system/update-apply", requireMethod("POST", adminOnly(requireCSRF(handleApplyUpdate))))
+	mux.HandleFunc("/api/ws-broadcast", requireMethod("POST", handleWSBroadcast))
+	mux.HandleFunc("/api/customer-display/state", requireMethod("GET", handleGetCustomerDisplayState))
 	mux.HandleFunc("/ws", handleWebSocket)
 	mux.HandleFunc("/health", handleHealth)
 
@@ -245,33 +291,17 @@ func setupRouter() *http.ServeMux {
 			handleMobileCreateOrder(w, r)
 		} else if r.Method == "GET" {
 			handleMobileGetOrders(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
-	mux.HandleFunc("/api/mobile/orders/pay", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			handleMobilePayOrder(w, r)
-		}
-	})
-	mux.HandleFunc("/api/mobile/orders/confirm-transfer", handleMobileConfirmTransfer)
-	mux.HandleFunc("/api/admin/online-orders/confirm-payment", func(w http.ResponseWriter, r *http.Request) {
-		if !requireAuth(r, "") {
-			jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
-			return
-		}
-		handleAdminConfirmOnlinePayment(w, r)
-	})
-	mux.HandleFunc("/api/mobile/orders/cancel", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			handleMobileCancelOrder(w, r)
-		}
-	})
-	mux.HandleFunc("/api/mobile/orders/status", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			handleMobileUpdateOrderStatus(w, r)
-		}
-	})
-	mux.HandleFunc("/api/mobile/orders/cleanup", handleCleanupExpiredOrders)
-	mux.HandleFunc("/api/mobile/push-token", handleMobileRegisterPushToken)
+	mux.HandleFunc("/api/mobile/orders/pay", requireMethod("POST", handleMobilePayOrder))
+	mux.HandleFunc("/api/mobile/orders/confirm-transfer", requireMethod("POST", handleMobileConfirmTransfer))
+	mux.HandleFunc("/api/admin/online-orders/confirm-payment", requireMethod("POST", requireAuthHandler(requireCSRF(handleAdminConfirmOnlinePayment))))
+	mux.HandleFunc("/api/mobile/orders/cancel", requireMethod("POST", handleMobileCancelOrder))
+	mux.HandleFunc("/api/mobile/orders/status", requireMethod("POST", requireAuthHandler(requireCSRF(handleMobileUpdateOrderStatus))))
+	mux.HandleFunc("/api/mobile/orders/cleanup", requireMethod("POST", requireAuthHandler(requireCSRF(handleCleanupExpiredOrders))))
+	mux.HandleFunc("/api/mobile/push-token", requireMethod("POST", handleMobileRegisterPushToken))
 	mux.HandleFunc("/api/mobile/auth/register", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			handleMobileAuthRegister(w, r)
@@ -629,7 +659,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Signature, X-Api-Key, X-Payment-Secret, X-Order-Token, X-Display-Token, Idempotency-Key")
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)
 			return

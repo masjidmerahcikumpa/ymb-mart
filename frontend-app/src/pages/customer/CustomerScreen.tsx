@@ -96,14 +96,11 @@ export const CustomerScreen: React.FC = () => {
 
     const loadActiveCashier = async () => {
       try {
-        const res = await fetch('/api/shifts/active')
+        const res = await fetch('/api/customer-display/state')
         if (!res.ok) return
-        const shifts = await res.json()
-        if (shifts && shifts.length > 0) {
-          const s = shifts[0]
-          const name = s.cashier_name || s.cashier || ''
-          if (name) setCashierName(name.toUpperCase())
-        }
+        const data = await res.json()
+        const name = typeof data?.active_cashier === 'string' ? data.active_cashier : ''
+        if (name) setCashierName(name.toUpperCase())
       } catch (e) {
         console.warn('Failed to load active cashier:', e)
       }

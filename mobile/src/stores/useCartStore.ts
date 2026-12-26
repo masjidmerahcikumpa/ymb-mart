@@ -43,6 +43,7 @@ interface CartState {
   removeItem: (productId: number) => void;
   setShopperNote: (productId: number, note: string) => void;
   clearCart: () => void;
+  resetAll: () => void;
   getTotalItems: () => number;
   getSubtotal: () => number;
 }
@@ -154,6 +155,8 @@ export const useCartStore = create<CartState>((set, get) => ({
   },
 
   clearCart: () => set({ items: {} }),
+
+  resetAll: () => set({ items: {}, orders: [], lastOrder: null }),
 
   getTotalItems: () => {
     return Object.values(get().items).reduce((acc, item) => acc + item.qty, 0);

@@ -1,25 +1,175 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 type MobileRegisterReq struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
-	Pin   string `json:"pin"`
-	Email string `json:"email,omitempty"`
+	Name     string `json:"name"`
+	Phone    string `json:"phone"`
+	Pin      string `json:"pin"`
+	Email    string `json:"email,omitempty"`
+	MemberID string `json:"member_id,omitempty"`
 }
 
 type MobileLoginReq struct {
 	Phone string `json:"phone"`
 	Pin   string `json:"pin"`
+}
+
+func mobileAuthSecret() []byte {
+	if s := strings.TrimSpace(os.Getenv("MOBILE_AUTH_SECRET")); s != "" {
+		return []byte(s)
+	}
+	sum := sha256.Sum256(append([]byte("ymb-mobile-auth:"), csrfSecret...))
+	return sum[:]
+}
+
+type mobileTokenPayload struct {
+	MID string `json:"mid"`
+	PH  string `json:"ph"`
+	Exp int64  `json:"exp"`
+}
+
+func generateMobileToken(memberID, phone string) string {
+	payload := mobileTokenPayload{
+		MID: strings.TrimSpace(memberID),
+		PH:  normalizeMobilePhone(phone),
+		Exp: time.Now().Add(30 * 24 * time.Hour).Unix(),
+	}
+	raw, _ := json.Marshal(payload)
+	enc := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, mobileAuthSecret())
+	mac.Write([]byte("mb1." + enc))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	return "mb1." + enc + "." + sig
+}
+
+func validateMobileToken(rawHeader string) (memberID, phone string, ok bool) {
+	tok := normalizeSessionToken(rawHeader)
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 || parts[0] != "mb1" {
+		return "", "", false
+	}
+	mac := hmac.New(sha256.New, mobileAuthSecret())
+	mac.Write([]byte("mb1." + parts[1]))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(parts[2]), []byte(expectedSig)) {
+		return "", "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", "", false
+	}
+	var payload mobileTokenPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return "", "", false
+	}
+	if payload.MID == "" || time.Now().Unix() >= payload.Exp {
+		return "", "", false
+	}
+	return payload.MID, normalizeMobilePhone(payload.PH), true
+}
+
+type orderTokenPayload struct {
+	OrderNo string `json:"ono"`
+	Exp     int64  `json:"exp"`
+}
+
+func generateOrderToken(orderNo string) string {
+	payload := orderTokenPayload{
+		OrderNo: strings.TrimSpace(orderNo),
+		Exp:     time.Now().Add(24 * time.Hour).Unix(),
+	}
+	raw, _ := json.Marshal(payload)
+	enc := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, mobileAuthSecret())
+	mac.Write([]byte("ot1." + enc))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	return "ot1." + enc + "." + sig
+}
+
+func validateOrderToken(tok, orderNo string) bool {
+	tok = strings.TrimSpace(tok)
+	orderNo = strings.TrimSpace(orderNo)
+	if tok == "" || orderNo == "" {
+		return false
+	}
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 || parts[0] != "ot1" {
+		return false
+	}
+	mac := hmac.New(sha256.New, mobileAuthSecret())
+	mac.Write([]byte("ot1." + parts[1]))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(parts[2]), []byte(expectedSig)) {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var payload orderTokenPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return false
+	}
+	return payload.OrderNo == orderNo && time.Now().Unix() < payload.Exp
+}
+
+func getMobileCaller(r *http.Request) (isStaff bool, memberID string, phone string, ok bool) {
+	auth := r.Header.Get("Authorization")
+	if auth == "" {
+		return false, "", "", false
+	}
+	if _, valid := validateSession(auth); valid {
+		return true, "", "", true
+	}
+	if mid, ph, valid := validateMobileToken(auth); valid {
+		return false, mid, ph, true
+	}
+	return false, "", "", false
+}
+
+func verifyLegacyMemberClaim(reqName, reqMemberID, existingName, existingMemberID string) bool {
+	if rm := strings.TrimSpace(reqMemberID); rm != "" && strings.EqualFold(rm, strings.TrimSpace(existingMemberID)) {
+		return true
+	}
+	rn := strings.ToLower(strings.TrimSpace(reqName))
+	en := strings.ToLower(strings.TrimSpace(existingName))
+	if rn == "" || en == "" {
+		return false
+	}
+	if rn == en {
+		return true
+	}
+	// Allow matching significant name word (>= 3 chars) so e.g. "Fatimah" matches "Bu Fatimah"
+	reqWords := strings.Fields(rn)
+	exWords := strings.Fields(en)
+	exSet := make(map[string]bool, len(exWords))
+	for _, w := range exWords {
+		if len(w) >= 3 {
+			exSet[w] = true
+		}
+	}
+	for _, w := range reqWords {
+		if len(w) >= 3 && exSet[w] {
+			return true
+		}
+	}
+	return false
 }
 
 var nonDigitRe = regexp.MustCompile(`[^0-9]`)
@@ -121,7 +271,14 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 			}, 409)
 			return
 		}
-		// Existing POS member without mobile PIN yet -> activate mobile account & preserve points
+		// Existing POS member without mobile PIN yet -> verify identity before activating
+		if !verifyLegacyMemberClaim(name, req.MemberID, existingName, existingMemberID) {
+			jsonResponse(w, map[string]interface{}{
+				"error": "Untuk mengaktifkan akun member kasir lama, masukkan Nama Lengkap atau ID Member yang sesuai data kasir.",
+				"code":  "MEMBER_VERIFICATION_FAILED",
+			}, 403)
+			return
+		}
 		finalName := name
 		if finalName == "" {
 			finalName = existingName
@@ -137,9 +294,11 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 			jsonResponse(w, map[string]string{"error": "Gagal mengaktifkan akun member"}, 500)
 			return
 		}
+		token := generateMobileToken(existingMemberID, phone)
 		jsonResponse(w, map[string]interface{}{
 			"success": true,
 			"message": "Akun member kasir Anda berhasil diaktifkan di aplikasi!",
+			"token":   token,
 			"member": map[string]interface{}{
 				"member_id":   existingMemberID,
 				"name":        finalName,
@@ -169,9 +328,11 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	token := generateMobileToken(memberID, phone)
 	jsonResponse(w, map[string]interface{}{
 		"success": true,
 		"message": "Pendaftaran member Baiturrahman Mart berhasil!",
+		"token":   token,
 		"member": map[string]interface{}{
 			"member_id":   memberID,
 			"name":        name,
@@ -193,6 +354,10 @@ func handleMobileAuthLogin(w http.ResponseWriter, r *http.Request) {
 
 	phone := normalizeMobilePhone(req.Phone)
 	pin := strings.TrimSpace(req.Pin)
+	if !checkRateLimit("mobile_login:"+clientIP(r)+":"+phone, 10, 5*time.Minute) {
+		jsonResponse(w, map[string]string{"error": "Terlalu banyak percobaan login. Silakan coba lagi beberapa menit lagi."}, 429)
+		return
+	}
 	if len(phone) < 9 {
 		jsonResponse(w, map[string]string{"error": "Masukkan nomor WhatsApp/HP yang valid"}, 400)
 		return
@@ -232,9 +397,11 @@ func handleMobileAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	token := generateMobileToken(memberID, dbPhone)
 	jsonResponse(w, map[string]interface{}{
 		"success": true,
 		"message": "Berhasil masuk!",
+		"token":   token,
 		"member": map[string]interface{}{
 			"member_id":   memberID,
 			"name":        name,
@@ -248,8 +415,26 @@ func handleMobileAuthLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleMobileAuthProfile(w http.ResponseWriter, r *http.Request) {
+	isStaff, callerMID, callerPhone, ok := getMobileCaller(r)
+	if !ok {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
+
 	memberID := strings.TrimSpace(r.URL.Query().Get("member_id"))
 	rawPhone := strings.TrimSpace(r.URL.Query().Get("phone"))
+
+	if !isStaff {
+		if memberID != "" && memberID != callerMID {
+			jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+			return
+		}
+		if rawPhone != "" && normalizeMobilePhone(rawPhone) != callerPhone {
+			jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+			return
+		}
+		memberID = callerMID
+	}
 
 	var (
 		dbMemberID, name, phone, email, tier, createdAt string

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -15,6 +16,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,15 +70,22 @@ func wsBroadcast(msg WSMessage) {
 }
 
 func handleGetCustomerDisplayState(w http.ResponseWriter, r *http.Request) {
+	activeCashier := ""
+	if db != nil {
+		_ = db.QueryRow(`SELECT COALESCE(u.display_name, s.cashier)
+			FROM shifts s LEFT JOIN users u ON s.cashier = u.username
+			WHERE s.status = 'open' ORDER BY s.id DESC LIMIT 1`).Scan(&activeCashier)
+	}
 	lastDisplayStateMu.RLock()
 	defer lastDisplayStateMu.RUnlock()
 	if lastDisplayState == nil {
-		jsonResponse(w, map[string]interface{}{"active": false}, 200)
+		jsonResponse(w, map[string]interface{}{"active": false, "active_cashier": activeCashier}, 200)
 		return
 	}
 	jsonResponse(w, map[string]interface{}{
-		"active": true,
-		"state":  lastDisplayState,
+		"active":         true,
+		"state":          lastDisplayState,
+		"active_cashier": activeCashier,
 	}, 200)
 }
 
@@ -155,6 +164,25 @@ var loginAttempts = struct {
 	data map[string][]time.Time
 }{data: make(map[string][]time.Time)}
 
+func clientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if parts := strings.Split(xff, ","); len(parts) > 0 && strings.TrimSpace(parts[0]) != "" {
+			return strings.TrimSpace(parts[0])
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		return xri
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	if r.RemoteAddr != "" {
+		return r.RemoteAddr
+	}
+	return "unknown"
+}
+
 func checkRateLimit(key string, maxAttempts int, window time.Duration) bool {
 	loginAttempts.Lock()
 	defer loginAttempts.Unlock()
@@ -176,13 +204,70 @@ func checkRateLimit(key string, maxAttempts int, window time.Duration) bool {
 }
 
 // === CSRF TOKEN ===
+func initCSRFSecret() []byte {
+	if s := strings.TrimSpace(os.Getenv("CSRF_SECRET")); s != "" {
+		return []byte(s)
+	}
+	if os.Getenv("VERCEL") == "1" {
+		if t := strings.TrimSpace(os.Getenv("TURSO_AUTH_TOKEN")); t != "" {
+			log.Println("[SECURITY WARNING] CSRF_SECRET env var not set on Vercel; deriving from TURSO_AUTH_TOKEN")
+			sum := sha256.Sum256([]byte("ymb-csrf-v2:" + t))
+			return sum[:]
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic("failed to generate CSRF secret: " + err.Error())
+	}
+	return b
+}
+
 var (
-	csrfSecret = []byte("ymb-mart-pos-csrf-secret-key-2026")
+	csrfSecret = initCSRFSecret()
 	csrfTokens = struct {
 		sync.RWMutex
 		data map[string]csrfTokenEntry
 	}{data: make(map[string]csrfTokenEntry)}
+	usedOverrideTokens = struct {
+		sync.Mutex
+		data map[string]time.Time
+	}{data: make(map[string]time.Time)}
 )
+
+func consumeOverrideToken(token string) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return
+	}
+	usedOverrideTokens.Lock()
+	usedOverrideTokens.data[token] = time.Now().Add(20 * time.Minute)
+	usedOverrideTokens.Unlock()
+}
+
+func pruneUsedOverrideTokens() {
+	now := time.Now()
+	usedOverrideTokens.Lock()
+	for k, exp := range usedOverrideTokens.data {
+		if now.After(exp) {
+			delete(usedOverrideTokens.data, k)
+		}
+	}
+	usedOverrideTokens.Unlock()
+}
+
+func getSessionUsername(r *http.Request) string {
+	_, sess := getSessionInfo(r)
+	if sess == nil {
+		return "unknown"
+	}
+	if strings.TrimSpace(sess.username) != "" {
+		return sess.username
+	}
+	if strings.TrimSpace(sess.role) != "" {
+		return sess.role
+	}
+	return "unknown"
+}
 
 type csrfTokenEntry struct {
 	sessionToken string
@@ -260,11 +345,14 @@ func validateCSRF(token string, sessionToken string) bool {
 
 func generateOverrideToken(productID, originalPrice, overridePrice int, managerUsername string) string {
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	payload := fmt.Sprintf("%d:%d:%d:%s:%s", productID, originalPrice, overridePrice, managerUsername, ts)
+	nonceBytes := make([]byte, 8)
+	_, _ = rand.Read(nonceBytes)
+	nonce := hex.EncodeToString(nonceBytes)
+	payload := fmt.Sprintf("%d:%d:%d:%s:%s:%s", productID, originalPrice, overridePrice, managerUsername, ts, nonce)
 	mac := hmac.New(sha256.New, csrfSecret)
 	mac.Write([]byte(payload))
 	sig := hex.EncodeToString(mac.Sum(nil))
-	return fmt.Sprintf("%s.%s.%s", ts, managerUsername, sig)
+	return fmt.Sprintf("%s.%s.%s.%s", ts, managerUsername, nonce, sig)
 }
 
 func validateOverrideToken(token string, productID, originalPrice, overridePrice int) (string, bool) {
@@ -273,24 +361,32 @@ func validateOverrideToken(token string, productID, originalPrice, overridePrice
 		return "", false
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
+	if len(parts) != 4 {
 		return "", false
 	}
 	tsStr := parts[0]
 	managerUsername := parts[1]
-	sig := parts[2]
+	nonce := parts[2]
+	sig := parts[3]
 
 	ts, err := strconv.ParseInt(tsStr, 10, 64)
 	if err != nil {
 		return "", false
 	}
 	now := time.Now().Unix()
-	// Valid for 2 hours with 60s clock skew tolerance
-	if now-ts > 7200 || now < ts-60 {
+	// Single-use short-lived token: valid for 15 minutes (900s) with 60s clock skew tolerance
+	if now-ts > 900 || now < ts-60 {
 		return "", false
 	}
 
-	payload := fmt.Sprintf("%d:%d:%d:%s:%s", productID, originalPrice, overridePrice, managerUsername, tsStr)
+	usedOverrideTokens.Lock()
+	if exp, used := usedOverrideTokens.data[token]; used && time.Now().Before(exp) {
+		usedOverrideTokens.Unlock()
+		return "", false
+	}
+	usedOverrideTokens.Unlock()
+
+	payload := fmt.Sprintf("%d:%d:%d:%s:%s:%s", productID, originalPrice, overridePrice, managerUsername, tsStr, nonce)
 	mac := hmac.New(sha256.New, csrfSecret)
 	mac.Write([]byte(payload))
 	expectedSig := hex.EncodeToString(mac.Sum(nil))
@@ -312,6 +408,10 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Username == "" || req.Password == "" {
 		jsonResponse(w, map[string]string{"status": "error", "message": "Username dan password wajib diisi"}, 400)
+		return
+	}
+	if !checkRateLimit("login:"+clientIP(r)+":"+strings.ToLower(strings.TrimSpace(req.Username)), 10, 5*time.Minute) {
+		jsonResponse(w, map[string]string{"status": "error", "message": "Terlalu banyak percobaan login. Silakan coba lagi beberapa menit lagi."}, 429)
 		return
 	}
 
@@ -480,8 +580,7 @@ func handleAddCashier(w http.ResponseWriter, r *http.Request) {
 	}
 	go TriggerSync()
 
-	token := r.Header.Get("Authorization")
-	adminUser, _ := validateSession(token)
+	adminUser := getSessionUsername(r)
 	auditLog("user_create", "user", req.Username, adminUser, fmt.Sprintf("Created cashier: %s (%s)", req.DisplayName, req.Username))
 
 	jsonResponse(w, map[string]interface{}{
@@ -549,8 +648,7 @@ func handleToggleUserStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	go TriggerSync()
 
-	token := r.Header.Get("Authorization")
-	adminUser, _ := validateSession(token)
+	adminUser := getSessionUsername(r)
 	actionLabel := "diaktifkan"
 	if newActive == 0 {
 		actionLabel = "dinonaktifkan"
@@ -632,8 +730,7 @@ func handleResetUserPIN(w http.ResponseWriter, r *http.Request) {
 	}
 	go TriggerSync()
 
-	token := r.Header.Get("Authorization")
-	adminUser, _ := validateSession(token)
+	adminUser := getSessionUsername(r)
 	auditLog("user_reset_pin", "user", username, adminUser, fmt.Sprintf("Reset PIN kasir %s ke default 123456", username))
 
 	jsonResponse(w, map[string]interface{}{
@@ -645,7 +742,7 @@ func handleResetUserPIN(w http.ResponseWriter, r *http.Request) {
 
 // === Products ===
 func handleGetProducts(w http.ResponseWriter, r *http.Request) {
-	isAdmin := r.URL.Query().Get("admin") == "1"
+	isAdmin := r.URL.Query().Get("admin") == "1" && requireAuth(r, "admin")
 	q := "SELECT id,sku,name,description,price,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
 	if isAdmin {
 		q = "SELECT id,sku,name,description,price,cost,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
@@ -660,6 +757,23 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 		s := "%" + search + "%"
 		args = append(args, s, s, s)
 	}
+	// Check open opname sessions before opening main product rows (avoids holding 2 connections with MaxOpenConns=1)
+	lockedOpnameProducts := make(map[int]bool)
+	var openOpnames int
+	_ = db.QueryRow("SELECT COUNT(*) FROM stock_opname_sessions WHERE status = 'open'").Scan(&openOpnames)
+	if openOpnames > 0 {
+		opRows, err := db.Query("SELECT DISTINCT soi.product_id FROM stock_opname_items soi JOIN stock_opname_sessions sos ON soi.session_id = sos.id WHERE sos.status = 'open'")
+		if err == nil {
+			for opRows.Next() {
+				var pid int
+				if err := opRows.Scan(&pid); err == nil {
+					lockedOpnameProducts[pid] = true
+				}
+			}
+			opRows.Close()
+		}
+	}
+
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		logError("handleGetProducts", err)
@@ -667,23 +781,6 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rows.Close()
-
-	// Check open opname sessions to flag locked products
-	lockedOpnameProducts := make(map[int]bool)
-	var openOpnames int
-	_ = db.QueryRow("SELECT COUNT(*) FROM stock_opname_sessions WHERE status = 'open'").Scan(&openOpnames)
-	if openOpnames > 0 {
-		opRows, err := db.Query("SELECT DISTINCT soi.product_id FROM stock_opname_items soi JOIN stock_opname_sessions sos ON soi.session_id = sos.id WHERE sos.status = 'open'")
-		if err == nil {
-			defer opRows.Close()
-			for opRows.Next() {
-				var pid int
-				if err := opRows.Scan(&pid); err == nil {
-					lockedOpnameProducts[pid] = true
-				}
-			}
-		}
-	}
 
 	var products []map[string]interface{}
 	for rows.Next() {
@@ -873,9 +970,9 @@ func handleOpenShift(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Modal awal tidak boleh negatif"}, 400)
 		return
 	}
-	if req.Cashier == "" {
-		_, sess := getSessionInfo(r)
-		if sess != nil && sess.username != "" {
+	_, sess := getSessionInfo(r)
+	if sess != nil && sess.username != "" {
+		if sess.role != "admin" || strings.TrimSpace(req.Cashier) == "" {
 			req.Cashier = sess.username
 		}
 	}
@@ -1099,6 +1196,16 @@ func handleCloseCurrentShift(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil || shiftID == 0 {
 			jsonResponse(w, map[string]string{"error": "Tidak ada shift aktif yang terbuka"}, 404)
+			return
+		}
+	} else if sess != nil && sess.role != "admin" {
+		var shiftCashier string
+		if err := db.QueryRow("SELECT cashier FROM shifts WHERE id=? AND status='open'", shiftID).Scan(&shiftCashier); err != nil {
+			jsonResponse(w, map[string]string{"error": "Shift tidak ditemukan atau sudah ditutup"}, 404)
+			return
+		}
+		if shiftCashier != sess.username {
+			jsonResponse(w, map[string]string{"error": "Anda tidak berhak menutup shift kasir lain"}, 403)
 			return
 		}
 	}
@@ -1344,6 +1451,10 @@ func handleApprovePriceOverride(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Username dan PIN/Password manajer wajib diisi"}, 400)
 		return
 	}
+	if !checkRateLimit("override:"+clientIP(r)+":"+strings.ToLower(mgrUser), 10, 5*time.Minute) {
+		jsonResponse(w, map[string]string{"error": "Terlalu banyak percobaan approval. Silakan coba lagi beberapa menit lagi."}, 429)
+		return
+	}
 	if req.OverridePrice < 0 {
 		jsonResponse(w, map[string]string{"error": "Harga override tidak boleh bernilai negatif"}, 400)
 		return
@@ -1408,11 +1519,18 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	_, sess := getSessionInfo(r)
+	if sess != nil && sess.username != "" {
+		if sess.role != "admin" || strings.TrimSpace(req.Cashier) == "" {
+			req.Cashier = sess.username
+		}
+	}
+
 	// Shift validation: every transaction must belong to an active shift
 	shiftID := req.ShiftID
 	if shiftID <= 0 {
 		var sID int
-		err := db.QueryRow("SELECT id FROM shifts WHERE status='open' AND (cashier=? OR cashier='admin') ORDER BY id DESC LIMIT 1", req.Cashier).Scan(&sID)
+		err := db.QueryRow("SELECT id FROM shifts WHERE status='open' AND cashier=? ORDER BY id DESC LIMIT 1", req.Cashier).Scan(&sID)
 		if err == nil && sID > 0 {
 			shiftID = sID
 			req.ShiftID = sID
@@ -1421,11 +1539,25 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		var sStatus string
-		err := db.QueryRow("SELECT status FROM shifts WHERE id=?", shiftID).Scan(&sStatus)
+		var sStatus, sCashier string
+		err := db.QueryRow("SELECT status, cashier FROM shifts WHERE id=?", shiftID).Scan(&sStatus, &sCashier)
 		if err != nil || sStatus != "open" {
 			jsonResponse(w, map[string]string{"error": "Shift kasir tidak aktif atau sudah ditutup. Buka shift baru terlebih dahulu."}, 400)
 			return
+		}
+		if sess != nil && sess.role != "admin" && sCashier != sess.username {
+			jsonResponse(w, map[string]string{"error": "Shift kasir bukan milik akun Anda"}, 403)
+			return
+		}
+	}
+
+	maxCashierDiscPct := 20.0
+	if sess != nil && sess.role != "admin" && sess.role != "manager" {
+		var cfgDisc string
+		if db.QueryRow("SELECT value FROM settings WHERE key='max_cashier_discount_pct'").Scan(&cfgDisc) == nil && cfgDisc != "" {
+			if parsed, pErr := strconv.ParseFloat(strings.TrimSpace(cfgDisc), 64); pErr == nil && parsed >= 0 && parsed <= 100 {
+				maxCashierDiscPct = parsed
+			}
 		}
 	}
 
@@ -1479,6 +1611,7 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 
 	var items []checkoutItem
 	var failedItems []string
+	var usedTokensToConsume []string
 
 	// Use transaction for stock deduction
 	sqlTx, err := db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelDefault})
@@ -1490,18 +1623,38 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 	defer sqlTx.Rollback()
 	createdAtWIB := now()
 
+	allowedVirtualPrefixes := []string{"e-trans", "e-voucher", "infaq", "pulsa", "token", "topup", "layanan e-trans"}
+
 	for _, ci := range req.Items {
 		if ci.Qty <= 0 {
-			continue
+			jsonResponse(w, map[string]string{"error": "Jumlah produk tidak valid (harus lebih dari 0)"}, 400)
+			return
 		}
 		if ci.ProductID <= 0 {
 			itemName := strings.TrimSpace(ci.Name)
 			if itemName == "" {
 				itemName = "Layanan E-Trans"
 			}
+			lowerName := strings.ToLower(itemName)
+			allowed := false
+			for _, pfx := range allowedVirtualPrefixes {
+				if strings.HasPrefix(lowerName, pfx) {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				jsonResponse(w, map[string]string{"error": "Item virtual tidak diizinkan (hanya E-Trans, E-Voucher, atau Infaq)"}, 400)
+				return
+			}
 			effectivePrice := ci.Price
 			if effectivePrice <= 0 {
-				continue
+				jsonResponse(w, map[string]string{"error": "Harga layanan virtual harus lebih dari 0"}, 400)
+				return
+			}
+			if ci.Discount != 0 {
+				jsonResponse(w, map[string]string{"error": "Layanan virtual tidak mendukung diskon"}, 400)
+				return
 			}
 			sub := effectivePrice * ci.Qty
 			total += sub
@@ -1560,6 +1713,7 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 				failedItems = append(failedItems, fmt.Sprintf("%s (perubahan harga Rp%d ke Rp%d memerlukan approval manajer yang sah)", p.Name, effectivePrice, reqOverridePrice))
 				continue
 			}
+			usedTokensToConsume = append(usedTokensToConsume, ci.OverrideToken)
 			effectivePrice = reqOverridePrice
 			overrideManager = mgr
 			overrideReason = ci.OverrideReason
@@ -1573,6 +1727,13 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 			itemDiscount = int(ci.Discount) * ci.Qty
 		}
 		if itemDiscount < 0 { itemDiscount = 0 }
+		if sess != nil && sess.role != "admin" && sess.role != "manager" && overrideManager == "" && effectivePrice*ci.Qty > 0 {
+			maxAllowed := int(math.Round(float64(effectivePrice*ci.Qty) * maxCashierDiscPct / 100.0))
+			if itemDiscount > maxAllowed {
+				jsonResponse(w, map[string]string{"error": fmt.Sprintf("Diskon melebihi batas kasir (maks %.0f%%). Memerlukan persetujuan Admin/Manajer.", maxCashierDiscPct)}, 403)
+				return
+			}
+		}
 		sub := effectivePrice*ci.Qty - itemDiscount
 		if sub < 0 { sub = 0 }
 		total += sub
@@ -1637,6 +1798,13 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		discount = int(math.Round(float64(total) * float64(req.Discount) / 100.0))
+	}
+	if sess != nil && sess.role != "admin" && sess.role != "manager" && total > 0 && discount > 0 {
+		maxAllowed := int(math.Round(float64(total) * maxCashierDiscPct / 100.0))
+		if discount > maxAllowed {
+			jsonResponse(w, map[string]string{"error": fmt.Sprintf("Diskon keranjang melebihi batas kasir (maks %.0f%%). Memerlukan persetujuan Admin/Manajer.", maxCashierDiscPct)}, 403)
+			return
+		}
 	}
 	infaq := req.Infaq
 	if infaq < 0 {
@@ -1711,6 +1879,9 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 		logError("checkout commit", err)
 		jsonResponse(w, map[string]string{"error": "Gagal simpan transaksi"}, 500)
 		return
+	}
+	for _, tok := range usedTokensToConsume {
+		consumeOverrideToken(tok)
 	}
 	auditLog("checkout", "transaction", txID, req.Cashier, fmt.Sprintf("Total: %d, Payment: %s", grandTotal, paymentMethod))
 
@@ -2073,6 +2244,10 @@ func handleGetStats(w http.ResponseWriter, r *http.Request) {
 func handleWSBroadcast(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		jsonResponse(w, map[string]string{"error": "POST only"}, 405)
+		return
+	}
+	if !requireAuth(r, "") && !validateDisplayToken(r.Header.Get("X-Display-Token")) {
+		jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
 		return
 	}
 	var msg WSMessage
@@ -3389,6 +3564,10 @@ func handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var k, v string
 		rows.Scan(&k, &v)
+		kl := strings.ToLower(k)
+		if k == "ai_webhook_secret" || strings.Contains(kl, "secret") || strings.Contains(kl, "token") || strings.Contains(kl, "password") {
+			continue
+		}
 		settings[k] = v
 	}
 	jsonResponse(w, settings, 200)
@@ -3505,16 +3684,20 @@ func handleAIWebhook(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "POST only"}, 405)
 		return
 	}
-	// Validate AI webhook secret
+	// Validate AI webhook secret (fail-closed if not configured)
 	var aiSecret string
 	db.QueryRow("SELECT value FROM settings WHERE key='ai_webhook_secret'").Scan(&aiSecret)
-	if aiSecret != "" {
-		authHeader := r.Header.Get("Authorization")
-		if authHeader != "Bearer "+aiSecret {
-			auditLog("webhook_rejected", "ai", "", "", "Invalid secret")
-			jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
-			return
-		}
+	aiSecret = strings.TrimSpace(aiSecret)
+	if aiSecret == "" {
+		jsonResponse(w, map[string]string{"error": "AI webhook secret belum dikonfigurasi"}, 503)
+		return
+	}
+	authHeader := r.Header.Get("Authorization")
+	expectedHeader := "Bearer " + aiSecret
+	if subtle.ConstantTimeCompare([]byte(authHeader), []byte(expectedHeader)) != 1 {
+		auditLog("webhook_rejected", "ai", "", "", "Invalid secret")
+		jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
+		return
 	}
 	var req struct {
 		Action string      `json:"action"`
@@ -3794,18 +3977,38 @@ func handleUpdateAISettings(w http.ResponseWriter, r *http.Request) {
 func getSessionInfo(r *http.Request) (string, *session) {
 	token := r.Header.Get("Authorization")
 	if token == "" {
+		token = r.URL.Query().Get("token")
+	}
+	if token == "" {
 		return "", nil
 	}
-	token = strings.TrimPrefix(token, "Bearer ")
-	token = strings.TrimPrefix(token, "bearer ")
-	token = strings.TrimSpace(token)
+	token = normalizeSessionToken(token)
 	sessionsMu.RLock()
 	sess, exists := sessions[token]
 	sessionsMu.RUnlock()
-	if !exists || time.Now().After(sess.expiresAt) {
-		return "", nil
+	if exists {
+		if time.Now().After(sess.expiresAt) {
+			deleteSession(token)
+			return "", nil
+		}
+		return token, sess
 	}
-	return token, sess
+	if db != nil {
+		var role, username, expStr string
+		err := db.QueryRow("SELECT role, username, expires_at FROM active_sessions WHERE token=?", token).Scan(&role, &username, &expStr)
+		if err == nil {
+			exp, parseErr := time.Parse(time.RFC3339, expStr)
+			if parseErr == nil && time.Now().Before(exp) {
+				s := &session{role: role, username: username, expiresAt: exp}
+				sessionsMu.Lock()
+				sessions[token] = s
+				sessionsMu.Unlock()
+				return token, s
+			}
+			deleteSession(token)
+		}
+	}
+	return "", nil
 }
 
 func getSessionUser(r *http.Request) (string, string) {
@@ -3818,8 +4021,8 @@ func getSessionUser(r *http.Request) (string, string) {
 
 // === CHANGE PASSWORD ===
 func handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	token, _ := getSessionUser(r)
-	if token == "" {
+	token, sess := getSessionInfo(r)
+	if token == "" || sess == nil {
 		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
 		return
 	}
@@ -3830,6 +4033,14 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w,r, &req); err != nil {
 		jsonResponse(w, map[string]string{"error": "Invalid request"}, 400)
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	if req.Username == "" {
+		req.Username = sess.username
+	}
+	if req.Username != sess.username && sess.role != "admin" {
+		jsonResponse(w, map[string]string{"error": "Anda hanya dapat mengubah password akun sendiri"}, 403)
 		return
 	}
 	var currentHash, role string
@@ -3856,6 +4067,11 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	newHash, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), 10)
 	db.Exec("UPDATE users SET password=?, password_changed=1, sync_status='pending' WHERE username=?", string(newHash), req.Username)
+	keepTok := ""
+	if req.Username == sess.username {
+		keepTok = token
+	}
+	revokeUserSessions(req.Username, keepTok)
 
 	if cloudDB != nil {
 		go func(u, h string) {
@@ -4175,8 +4391,7 @@ func handleCreateStockOpname(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := r.Header.Get("Authorization")
-	username, _ := validateSession(token)
+	username := getSessionUsername(r)
 
 	type CreateStockOpnameReq struct {
 		OpnameDate string `json:"opname_date"`
@@ -4392,8 +4607,7 @@ func handleSubmitStockOpname(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get session user
-	token := r.Header.Get("Authorization")
-	username, _ := validateSession(token)
+	username := getSessionUsername(r)
 
 	// Update each item
 	for _, item := range req.Items {
@@ -4458,8 +4672,7 @@ func handleApplyStockOpname(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get session user
-	token := r.Header.Get("Authorization")
-	username, _ := validateSession(token)
+	username := getSessionUsername(r)
 
 	// Check session exists
 	var sessExists int
@@ -4678,6 +4891,29 @@ type PresensiReq struct {
 	Type       string `json:"type"` // "masuk" or "pulang"
 	Notes      string `json:"notes"`
 	DeviceInfo string `json:"device_info"`
+	Token      string `json:"token"`
+}
+
+func computePresensiQRToken(window int64) string {
+	mac := hmac.New(sha256.New, csrfSecret)
+	mac.Write([]byte(fmt.Sprintf("ymb_presensi_%d", window)))
+	tokenHash := hex.EncodeToString(mac.Sum(nil))[:16]
+	return fmt.Sprintf("QR-%d-%s", window, tokenHash)
+}
+
+func validatePresensiQRToken(tok string) bool {
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return false
+	}
+	window := time.Now().Unix() / 30
+	for _, delta := range []int64{0, -1, 1} {
+		expected := computePresensiQRToken(window + delta)
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 type AttendanceRecord struct {
@@ -4720,6 +4956,14 @@ func handleRecordPresensi(w http.ResponseWriter, r *http.Request) {
 
 	if req.Username == "" || req.PIN == "" {
 		jsonResponse(w, map[string]string{"status": "error", "message": "ID Kasir dan PIN wajib diisi"}, 400)
+		return
+	}
+	if !checkRateLimit("presensi:"+clientIP(r)+":"+strings.ToLower(req.Username), 15, 5*time.Minute) {
+		jsonResponse(w, map[string]string{"status": "error", "message": "Terlalu banyak percobaan presensi. Silakan coba lagi beberapa menit lagi."}, 429)
+		return
+	}
+	if !requireAuth(r, "") && !validatePresensiQRToken(req.Token) {
+		jsonResponse(w, map[string]string{"status": "error", "message": "Token QR Presensi tidak valid atau kadaluarsa. Silakan scan ulang QR terbaru."}, 401)
 		return
 	}
 
@@ -4797,11 +5041,7 @@ func handleGetPresensiQRToken(w http.ResponseWriter, r *http.Request) {
 	nowSec := time.Now().Unix()
 	window := nowSec / 30
 	secondsLeft := 30 - (nowSec % 30)
-
-	h := sha256.New()
-	h.Write([]byte(fmt.Sprintf("ymb_presensi_salt_%d", window)))
-	tokenHash := hex.EncodeToString(h.Sum(nil))[:16]
-	token := fmt.Sprintf("QR-%d-%s", window, tokenHash)
+	token := computePresensiQRToken(window)
 
 	var publicURL string
 	db.QueryRow("SELECT value FROM settings WHERE key='public_presensi_url'").Scan(&publicURL)
@@ -4830,13 +5070,20 @@ func handleGetPresensiToday(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
+	isStaff := requireAuth(r, "")
 	var list []AttendanceRecord
 	for rows.Next() {
 		var a AttendanceRecord
 		var uID sql.NullInt64
 		if err := rows.Scan(&a.ID, &uID, &a.Username, &a.CashierName, &a.Type, &a.Date, &a.Time, &a.Notes, &a.CreatedAt); err == nil {
-			if uID.Valid {
-				a.UserID = int(uID.Int64)
+			if isStaff {
+				if uID.Valid {
+					a.UserID = int(uID.Int64)
+				}
+			} else {
+				a.UserID = 0
+				a.Notes = ""
+				a.DeviceInfo = ""
 			}
 			list = append(list, a)
 		}
@@ -5024,17 +5271,20 @@ type MobileOrderPayReq struct {
 }
 
 func getPaymentWebhookSecret() string {
-	if s := os.Getenv("PAYMENT_WEBHOOK_SECRET"); s != "" {
+	if s := strings.TrimSpace(os.Getenv("PAYMENT_WEBHOOK_SECRET")); s != "" {
 		return s
 	}
-	if s := os.Getenv("MIDTRANS_SERVER_KEY"); s != "" {
+	if s := strings.TrimSpace(os.Getenv("MIDTRANS_SERVER_KEY")); s != "" {
 		return s
 	}
-	return "ymb-mart-secret-webhook-key-2026"
+	return ""
 }
 
 func verifyPaymentAuth(r *http.Request, rawBody []byte, req MobileOrderPayReq) bool {
 	secret := getPaymentWebhookSecret()
+	if secret == "" {
+		return false
+	}
 
 	// 1. Direct Secret Token Header (X-Payment-Secret or X-Api-Key)
 	clientSecret := r.Header.Get("X-Payment-Secret")
@@ -5212,6 +5462,34 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Keranjang belanja kosong"}, 400)
 		return
 	}
+	if req.InfaqAmount < 0 {
+		jsonResponse(w, map[string]string{"error": "Nominal infaq tidak boleh negatif"}, 400)
+		return
+	}
+	if req.VoucherDiscount < 0 {
+		jsonResponse(w, map[string]string{"error": "Diskon voucher tidak valid"}, 400)
+		return
+	}
+	if req.VoucherDiscount > 0 {
+		jsonResponse(w, map[string]interface{}{
+			"error": "Kode voucher belum tersedia atau tidak valid",
+			"code":  "VOUCHER_NOT_SUPPORTED",
+		}, 400)
+		return
+	}
+
+	isStaffCaller, callerMID, callerPhone, callerOK := getMobileCaller(r)
+	if callerOK && !isStaffCaller {
+		req.MemberID = callerMID
+		if strings.TrimSpace(req.CustomerPhone) == "" {
+			req.CustomerPhone = callerPhone
+		}
+	} else if !callerOK {
+		req.MemberID = ""
+	}
+	if strings.TrimSpace(req.CustomerPhone) != "" {
+		req.CustomerPhone = normalizeMobilePhone(req.CustomerPhone)
+	}
 
 	fulfillmentType := strings.TrimSpace(strings.ToLower(req.FulfillmentType))
 	if fulfillmentType == "" {
@@ -5277,7 +5555,8 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	for _, it := range req.Items {
 		if it.Qty <= 0 {
-			continue
+			jsonResponse(w, map[string]string{"error": "Jumlah produk harus lebih dari 0"}, 400)
+			return
 		}
 		var p Product
 		err := sqlTx.QueryRow("SELECT id, name, price, promo_price, promo_active, stock, COALESCE(reserved_stock, 0), min_stock FROM products WHERE id=? AND active=1", it.ProductID).
@@ -5356,11 +5635,7 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 	// Free delivery (Rp 0)
 	deliveryFee := 0
 
-	voucherDiscount := req.VoucherDiscount
-	if voucherDiscount > itemsSubtotal {
-		voucherDiscount = itemsSubtotal
-	}
-
+	voucherDiscount := 0
 	infaqAmount := req.InfaqAmount
 	grandTotal := itemsSubtotal + deliveryFee - voucherDiscount + infaqAmount
 	if grandTotal < 0 {
@@ -5444,10 +5719,12 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
+	orderToken := generateOrderToken(orderNo)
 	jsonResponse(w, map[string]interface{}{
 		"success":          true,
 		"order_no":         orderNo,
 		"order_id":         orderID,
+		"order_token":      orderToken,
 		"items_subtotal":   itemsSubtotal,
 		"delivery_fee":     deliveryFee,
 		"discount_amount":  voucherDiscount,
@@ -5732,14 +6009,18 @@ func handleMobileCancelOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	orderNo := strings.TrimSpace(req.OrderNo)
 
+	isStaff, callerMID, callerPhone, callerOK := getMobileCaller(r)
+	orderTokOK := validateOrderToken(r.Header.Get("X-Order-Token"), orderNo)
 	actor := "buyer"
-	isStaff := false
-	if _, sess := getSessionInfo(r); sess != nil && sess.username != "" {
-		actor = sess.username
-		isStaff = true
-	} else if requireAuth(r, "") {
-		actor = "staff"
-		isStaff = true
+	if isStaff {
+		if _, sess := getSessionInfo(r); sess != nil && sess.username != "" {
+			actor = sess.username
+		} else {
+			actor = "staff"
+		}
+	} else if !callerOK && !orderTokOK {
+		jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
+		return
 	}
 
 	checkoutMu.Lock()
@@ -5754,11 +6035,19 @@ func handleMobileCancelOrder(w http.ResponseWriter, r *http.Request) {
 	defer sqlTx.Rollback()
 
 	var orderID int
-	var status, payStatus string
-	err = sqlTx.QueryRow("SELECT id, status, COALESCE(payment_status, 'unpaid') FROM online_orders WHERE order_no = ?", orderNo).Scan(&orderID, &status, &payStatus)
+	var status, payStatus, ordMemberID, ordPhone string
+	err = sqlTx.QueryRow("SELECT id, status, COALESCE(payment_status, 'unpaid'), COALESCE(member_id, ''), COALESCE(customer_phone, '') FROM online_orders WHERE order_no = ?", orderNo).
+		Scan(&orderID, &status, &payStatus, &ordMemberID, &ordPhone)
 	if err != nil {
 		jsonResponse(w, map[string]string{"error": "Pesanan tidak ditemukan"}, 404)
 		return
+	}
+
+	if !isStaff && !orderTokOK {
+		if ordMemberID != callerMID && normalizeMobilePhone(ordPhone) != callerPhone {
+			jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+			return
+		}
 	}
 
 	if status == "cancelled" || status == "completed" {
@@ -5811,9 +6100,16 @@ func handleMobileCancelOrder(w http.ResponseWriter, r *http.Request) {
 
 func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 	maybeCleanupExpiredOrders()
-	orderNo := r.URL.Query().Get("order_no")
-	phone := r.URL.Query().Get("phone")
-	memberID := r.URL.Query().Get("member_id")
+	orderNo := strings.TrimSpace(r.URL.Query().Get("order_no"))
+	phone := strings.TrimSpace(r.URL.Query().Get("phone"))
+	memberID := strings.TrimSpace(r.URL.Query().Get("member_id"))
+
+	isStaff, callerMID, callerPhone, callerOK := getMobileCaller(r)
+	orderTokOK := orderNo != "" && validateOrderToken(r.Header.Get("X-Order-Token"), orderNo)
+	if !callerOK && !orderTokOK {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
 
 	query := `SELECT id, order_no, member_id, customer_name, customer_phone, fulfillment_type, 
 		address_text, COALESCE(delivery_lat, 0), COALESCE(delivery_lng, 0), status, items_subtotal, delivery_fee, discount_amount, infaq_amount, 
@@ -5821,15 +6117,42 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 		eta_minutes, expires_at, created_at FROM online_orders WHERE 1=1`
 	var args []interface{}
 
-	if orderNo != "" {
+	if isStaff {
+		if orderNo != "" {
+			query += " AND order_no = ?"
+			args = append(args, orderNo)
+		} else if phone != "" && memberID != "" {
+			norm := normalizeMobilePhone(phone)
+			query += " AND (member_id = ? OR REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+62', '0') = ?)"
+			args = append(args, memberID, norm)
+		} else if phone != "" {
+			norm := normalizeMobilePhone(phone)
+			query += " AND REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+62', '0') = ?"
+			args = append(args, norm)
+		} else if memberID != "" {
+			query += " AND member_id = ?"
+			args = append(args, memberID)
+		}
+	} else if orderTokOK && !callerOK {
 		query += " AND order_no = ?"
 		args = append(args, orderNo)
-	} else if phone != "" {
-		query += " AND customer_phone = ?"
-		args = append(args, phone)
-	} else if memberID != "" {
-		query += " AND member_id = ?"
-		args = append(args, memberID)
+	} else {
+		if orderNo != "" {
+			var ordMem, ordPh string
+			if err := db.QueryRow("SELECT COALESCE(member_id, ''), COALESCE(customer_phone, '') FROM online_orders WHERE order_no = ?", orderNo).Scan(&ordMem, &ordPh); err != nil {
+				jsonResponse(w, []map[string]interface{}{}, 200)
+				return
+			}
+			if !orderTokOK && ordMem != callerMID && normalizeMobilePhone(ordPh) != callerPhone {
+				jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+				return
+			}
+			query += " AND order_no = ?"
+			args = append(args, orderNo)
+		} else {
+			query += " AND (member_id = ? OR REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+62', '0') = ?)"
+			args = append(args, callerMID, callerPhone)
+		}
 	}
 
 	query += " ORDER BY id DESC LIMIT 50"
@@ -6050,15 +6373,29 @@ func handleMobileConfirmTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	orderNo := strings.TrimSpace(req.OrderNo)
 
+	isStaff, callerMID, callerPhone, callerOK := getMobileCaller(r)
+	orderTokOK := validateOrderToken(r.Header.Get("X-Order-Token"), orderNo)
+	if !isStaff && !callerOK && !orderTokOK {
+		jsonResponse(w, map[string]string{"error": "Unauthorized"}, 401)
+		return
+	}
+
 	checkoutMu.Lock()
 	defer checkoutMu.Unlock()
 
-	var currentStatus string
+	var currentStatus, ordMemberID, ordPhone string
 	var expiresAt sql.NullString
-	err := db.QueryRow("SELECT status, expires_at FROM online_orders WHERE order_no = ?", orderNo).Scan(&currentStatus, &expiresAt)
+	err := db.QueryRow("SELECT status, expires_at, COALESCE(member_id, ''), COALESCE(customer_phone, '') FROM online_orders WHERE order_no = ?", orderNo).
+		Scan(&currentStatus, &expiresAt, &ordMemberID, &ordPhone)
 	if err != nil {
 		jsonResponse(w, map[string]string{"error": "Pesanan tidak ditemukan"}, 404)
 		return
+	}
+	if !isStaff && !orderTokOK {
+		if ordMemberID != callerMID && normalizeMobilePhone(ordPhone) != callerPhone {
+			jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+			return
+		}
 	}
 	if currentStatus == "cancelled" {
 		jsonResponse(w, map[string]string{"error": "Pesanan sudah dibatalkan atau kadaluarsa"}, 400)
@@ -6321,13 +6658,14 @@ type CustomerAddressReq struct {
 }
 
 func handleMobileGetAddresses(w http.ResponseWriter, r *http.Request) {
-	phone := strings.TrimSpace(r.URL.Query().Get("phone"))
-	memberID := strings.TrimSpace(r.URL.Query().Get("member_id"))
-
-	if phone == "" && memberID == "" {
-		jsonResponse(w, map[string]string{"error": "parameter phone atau member_id wajib diisi"}, 400)
+	isStaff, callerMID, callerPhone, ok := getMobileCaller(r)
+	if !ok {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
 		return
 	}
+
+	phone := strings.TrimSpace(r.URL.Query().Get("phone"))
+	memberID := strings.TrimSpace(r.URL.Query().Get("member_id"))
 
 	query := `SELECT id, COALESCE(member_id, ''), phone, COALESCE(label, 'Rumah'), 
 		recipient_name, address_line, COALESCE(benchmark_note, ''), 
@@ -6335,12 +6673,26 @@ func handleMobileGetAddresses(w http.ResponseWriter, r *http.Request) {
 		FROM customer_addresses WHERE 1=1`
 	var args []interface{}
 
-	if phone != "" {
-		query += " AND phone = ?"
-		args = append(args, phone)
-	} else if memberID != "" {
-		query += " AND member_id = ?"
-		args = append(args, memberID)
+	if isStaff {
+		if phone == "" && memberID == "" {
+			jsonResponse(w, map[string]string{"error": "parameter phone atau member_id wajib diisi"}, 400)
+			return
+		}
+		if phone != "" && memberID != "" {
+			norm := normalizeMobilePhone(phone)
+			query += " AND (member_id = ? OR REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+62', '0') = ?)"
+			args = append(args, memberID, norm)
+		} else if phone != "" {
+			norm := normalizeMobilePhone(phone)
+			query += " AND REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+62', '0') = ?"
+			args = append(args, norm)
+		} else {
+			query += " AND member_id = ?"
+			args = append(args, memberID)
+		}
+	} else {
+		query += " AND (member_id = ? OR REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+62', '0') = ?)"
+		args = append(args, callerMID, callerPhone)
 	}
 
 	query += " ORDER BY is_primary DESC, id DESC"
@@ -6388,15 +6740,27 @@ func handleMobileGetAddresses(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleMobileSaveAddress(w http.ResponseWriter, r *http.Request) {
+	isStaff, callerMID, callerPhone, ok := getMobileCaller(r)
+	if !ok {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
+
 	var req CustomerAddressReq
 	if err := decodeJSON(w, r, &req); err != nil {
 		jsonResponse(w, map[string]string{"error": "Format JSON tidak valid"}, 400)
 		return
 	}
 
-	req.Phone = strings.TrimSpace(req.Phone)
+	req.Phone = normalizeMobilePhone(req.Phone)
 	req.RecipientName = strings.TrimSpace(req.RecipientName)
 	req.AddressLine = strings.TrimSpace(req.AddressLine)
+	if !isStaff {
+		req.MemberID = callerMID
+		if req.Phone == "" {
+			req.Phone = callerPhone
+		}
+	}
 
 	if req.Phone == "" || req.RecipientName == "" || req.AddressLine == "" {
 		jsonResponse(w, map[string]string{"error": "phone, recipient_name, dan address_line wajib diisi"}, 400)
@@ -6414,12 +6778,21 @@ func handleMobileSaveAddress(w http.ResponseWriter, r *http.Request) {
 		isPrimaryInt = 1
 	}
 
-	// If marked as primary, unset other primary addresses for this phone
-	if isPrimaryInt == 1 {
-		db.Exec("UPDATE customer_addresses SET is_primary = 0, sync_status = 'pending' WHERE phone = ?", req.Phone)
-	}
-
 	if req.ID > 0 {
+		if !isStaff {
+			var exMID, exPh string
+			if err := db.QueryRow("SELECT COALESCE(member_id, ''), COALESCE(phone, '') FROM customer_addresses WHERE id = ?", req.ID).Scan(&exMID, &exPh); err != nil {
+				jsonResponse(w, map[string]string{"error": "Alamat tidak ditemukan"}, 404)
+				return
+			}
+			if exMID != callerMID && normalizeMobilePhone(exPh) != callerPhone {
+				jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+				return
+			}
+		}
+		if isPrimaryInt == 1 {
+			db.Exec("UPDATE customer_addresses SET is_primary = 0, sync_status = 'pending' WHERE phone = ?", req.Phone)
+		}
 		_, err := db.Exec(`UPDATE customer_addresses SET 
 			member_id = ?, phone = ?, label = ?, recipient_name = ?, address_line = ?, 
 			benchmark_note = ?, latitude = ?, longitude = ?, is_primary = ?, updated_at = ?, sync_status = 'pending'
@@ -6439,6 +6812,9 @@ func handleMobileSaveAddress(w http.ResponseWriter, r *http.Request) {
 			"message": "Alamat pengiriman berhasil diperbarui",
 		}, 200)
 	} else {
+		if isPrimaryInt == 1 {
+			db.Exec("UPDATE customer_addresses SET is_primary = 0, sync_status = 'pending' WHERE phone = ?", req.Phone)
+		}
 		res, err := db.Exec(`INSERT INTO customer_addresses (
 			member_id, phone, label, recipient_name, address_line, 
 			benchmark_note, latitude, longitude, is_primary, created_at, updated_at, sync_status
@@ -6462,6 +6838,12 @@ func handleMobileSaveAddress(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleMobileDeleteAddress(w http.ResponseWriter, r *http.Request) {
+	isStaff, callerMID, callerPhone, ok := getMobileCaller(r)
+	if !ok {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
+
 	idStr := r.URL.Query().Get("id")
 	if strings.HasPrefix(idStr, "addr-") {
 		idStr = strings.TrimPrefix(idStr, "addr-")
@@ -6470,6 +6852,18 @@ func handleMobileDeleteAddress(w http.ResponseWriter, r *http.Request) {
 	if err != nil || id <= 0 {
 		jsonResponse(w, map[string]string{"error": "id alamat tidak valid"}, 400)
 		return
+	}
+
+	if !isStaff {
+		var exMID, exPh string
+		if err := db.QueryRow("SELECT COALESCE(member_id, ''), COALESCE(phone, '') FROM customer_addresses WHERE id = ?", id).Scan(&exMID, &exPh); err != nil {
+			jsonResponse(w, map[string]string{"error": "Alamat tidak ditemukan"}, 404)
+			return
+		}
+		if exMID != callerMID && normalizeMobilePhone(exPh) != callerPhone {
+			jsonResponse(w, map[string]string{"error": "Forbidden"}, 403)
+			return
+		}
 	}
 
 	res, err := db.Exec("DELETE FROM customer_addresses WHERE id = ?", id)
@@ -6797,6 +7191,11 @@ func handleMobileRegisterPushToken(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Method not allowed"}, 405)
 		return
 	}
+	isStaff, _, callerPhone, ok := getMobileCaller(r)
+	if !ok {
+		jsonResponse(w, map[string]string{"error": "Login required"}, 401)
+		return
+	}
 	var req struct {
 		CustomerPhone string `json:"customer_phone"`
 		PushToken     string `json:"push_token"`
@@ -6807,7 +7206,10 @@ func handleMobileRegisterPushToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	phone := strings.TrimSpace(req.CustomerPhone)
+	phone := normalizeMobilePhone(req.CustomerPhone)
+	if !isStaff {
+		phone = callerPhone
+	}
 	pushToken := strings.TrimSpace(req.PushToken)
 	if pushToken == "" {
 		jsonResponse(w, map[string]string{"error": "Push token wajib diisi"}, 400)
