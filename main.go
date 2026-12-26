@@ -386,10 +386,10 @@ func initDB() {
 		} else {
 			db.SetMaxOpenConns(10)
 			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless HTTPS: %s)\n", httpTursoURL)
-			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v5 is already applied
+			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v6 is already applied
 			var migrated int
-			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 5").Scan(&migrated); qErr == nil && migrated > 0 {
-				fmt.Printf("[POS] Schema v5 already applied on Turso; skipping cold-start migrations\n")
+			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 6").Scan(&migrated); qErr == nil && migrated > 0 {
+				fmt.Printf("[POS] Schema v6 already applied on Turso; skipping cold-start migrations\n")
 				return
 			}
 			go func() {
@@ -412,22 +412,17 @@ func initDB() {
 		dir := getDataDir()
 		dbPath := filepath.Join(dir, "ymb-mart.db")
 		var err error
-		db, err = sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_busy_timeout=5000")
+		db, err = sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 		if err != nil {
 			log.Fatal(err)
 		}
 		// Crucial for SQLite: serialize through single connection to prevent SQLITE_BUSY locking
-		db.SetMaxOpenConns(10)
-		db.SetMaxIdleConns(5)
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
 		db.Exec("PRAGMA journal_mode = WAL")
 		db.Exec("PRAGMA busy_timeout = 5000")
 		db.Exec("PRAGMA foreign_keys = ON")
 		fmt.Printf("[POS] DB: Local SQLite active (offline-first mode: %s)\n", dbPath)
-
-		// Start background Sync Engine to synchronize with Turso Cloud when online
-		if tursoURL != "" && tursoToken != "" {
-			InitSyncEngine(tursoURL, tursoToken)
-		}
 	}
 
 	tables := `
@@ -502,7 +497,8 @@ func initDB() {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE TABLE IF NOT EXISTS settings (
-		key TEXT PRIMARY KEY, value TEXT NOT NULL
+		key TEXT PRIMARY KEY, value TEXT NOT NULL,
+		sync_status TEXT DEFAULT 'synced'
 	);
 	CREATE TABLE IF NOT EXISTS attendance (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -556,28 +552,6 @@ func initDB() {
 		applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		checksum TEXT DEFAULT ''
 	)`)
-
-	// Migration: add columns that may not exist in older DBs
-	db.Exec("ALTER TABLE users ADD COLUMN password_changed INTEGER DEFAULT 0")
-	db.Exec("ALTER TABLE users ADD COLUMN sync_status TEXT DEFAULT 'synced'")
-	db.Exec("ALTER TABLE products ADD COLUMN tax_rate REAL DEFAULT -1")
-	db.Exec("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
-	db.Exec("ALTER TABLE products ADD COLUMN min_stock INTEGER DEFAULT 0")
-	db.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
-	db.Exec("ALTER TABLE products ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE transactions ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE shifts ADD COLUMN cash_in INTEGER DEFAULT 0")
-	db.Exec("ALTER TABLE shifts ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE cash_log ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE inventory_movements ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE attendance ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE stock_opname_sessions ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE stock_opname_items ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE members ADD COLUMN sync_status TEXT DEFAULT 'pending'")
-	db.Exec("ALTER TABLE tx_items ADD COLUMN override_price INTEGER DEFAULT 0")
-	db.Exec("ALTER TABLE tx_items ADD COLUMN override_manager TEXT DEFAULT ''")
-	db.Exec("ALTER TABLE tx_items ADD COLUMN override_reason TEXT DEFAULT ''")
-	db.Exec("ALTER TABLE online_orders ADD COLUMN push_token TEXT DEFAULT ''")
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS customer_push_tokens (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -650,10 +624,6 @@ func initDB() {
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		sync_status TEXT DEFAULT 'pending'
 	)`)
-	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0`)
-	db.Exec(`ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0`)
-	db.Exec(`ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''`)
-	db.Exec(`ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS online_order_items (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -668,9 +638,7 @@ func initDB() {
 		FOREIGN KEY (order_id) REFERENCES online_orders(id)
 	)`)
 
-	db.Exec("INSERT OR IGNORE INTO schema_migrations (version,name,checksum) VALUES (1,'initial','v2.2')")
-
-	// Stock Opname tables
+	// Stock Opname tables (created BEFORE ALTER TABLE migrations so fresh DBs never miss sync_status)
 	db.Exec(`CREATE TABLE IF NOT EXISTS stock_opname_sessions (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -678,10 +646,9 @@ func initDB() {
 		notes TEXT,
 		created_by TEXT NOT NULL,
 		status TEXT DEFAULT 'open' CHECK(status IN ('open', 'closed')),
-		closed_at DATETIME
+		closed_at DATETIME,
+		sync_status TEXT DEFAULT 'pending'
 	)`)
-	db.Exec(`ALTER TABLE stock_opname_sessions ADD COLUMN opname_date TEXT`)
-	db.Exec(`ALTER TABLE stock_opname_sessions ADD COLUMN notes TEXT`)
 	db.Exec(`CREATE TABLE IF NOT EXISTS stock_opname_items (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		session_id INTEGER NOT NULL,
@@ -691,12 +658,44 @@ func initDB() {
 		difference INTEGER,
 		scanned_at DATETIME,
 		user TEXT,
+		sync_status TEXT DEFAULT 'pending',
 		UNIQUE(session_id, product_id),
 		FOREIGN KEY (session_id) REFERENCES stock_opname_sessions(id),
 		FOREIGN KEY (product_id) REFERENCES products(id)
 	)`)
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_opname_items_session ON stock_opname_items(session_id)`)
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_opname_items_product ON stock_opname_items(product_id)`)
+
+	// Migration: add columns that may not exist in older DBs (runs AFTER all CREATE TABLE statements)
+	db.Exec("ALTER TABLE users ADD COLUMN password_changed INTEGER DEFAULT 0")
+	db.Exec("ALTER TABLE users ADD COLUMN sync_status TEXT DEFAULT 'synced'")
+	db.Exec("ALTER TABLE products ADD COLUMN tax_rate REAL DEFAULT -1")
+	db.Exec("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE products ADD COLUMN min_stock INTEGER DEFAULT 0")
+	db.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
+	db.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE products ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE transactions ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE shifts ADD COLUMN cash_in INTEGER DEFAULT 0")
+	db.Exec("ALTER TABLE shifts ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE cash_log ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE inventory_movements ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE attendance ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE stock_opname_sessions ADD COLUMN opname_date TEXT")
+	db.Exec("ALTER TABLE stock_opname_sessions ADD COLUMN notes TEXT")
+	db.Exec("ALTER TABLE stock_opname_sessions ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE stock_opname_items ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE members ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	db.Exec("ALTER TABLE tx_items ADD COLUMN override_price INTEGER DEFAULT 0")
+	db.Exec("ALTER TABLE tx_items ADD COLUMN override_manager TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE tx_items ADD COLUMN override_reason TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0")
+	db.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0")
+	db.Exec("ALTER TABLE online_orders ADD COLUMN push_token TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE settings ADD COLUMN sync_status TEXT DEFAULT 'synced'")
+
+	db.Exec("INSERT OR IGNORE INTO schema_migrations (version,name,checksum) VALUES (1,'initial','v2.2')")
 
 	// Seed data
 	cats := [][2]string{{"Makanan", "🍜"}, {"Minuman", "🥤"}, {"Snack", "🍿"}, {"Lainnya", "📦"}}
@@ -736,10 +735,14 @@ func initDB() {
 	for k, v := range settings {
 		db.Exec("INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)", k, v)
 	}
-	db.Exec("UPDATE settings SET value='0' WHERE key='ppn_rate'")
 	db.Exec("UPDATE settings SET value='https://ymb-mart.vercel.app' WHERE key='public_presensi_url' AND (value='' OR value LIKE '%localhost%' OR value LIKE '%127.0.0.1%')")
 	db.Exec("UPDATE settings SET value='Baiturrahman Mart' WHERE key='store_name' AND (value='YMB Mart' OR value='Masjid Jami'' Baiturrahman')")
-	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (5,'v2.2.8','shifts_cash_in_wave1')")
+	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (6,'v2.3.0','wave3_sync_ddl_settings')")
+
+	// Start background Sync Engine ONLY AFTER all DDL migrations & seeds finish
+	if !isVercel && tursoURL != "" && tursoToken != "" {
+		InitSyncEngine(tursoURL, tursoToken)
+	}
 
 	// Start background cleaner for expired reservations
 	go startExpiredOrderReleaser()

@@ -287,13 +287,14 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 		if finalEmail == "" {
 			finalEmail = existingEmail
 		}
-		_, err = db.Exec(`UPDATE members SET name=?, phone=?, email=?, pin_hash=? WHERE id=?`,
+		_, err = db.Exec(`UPDATE members SET name=?, phone=?, email=?, pin_hash=?, sync_status='pending' WHERE id=?`,
 			finalName, phone, finalEmail, pinHash, existingID)
 		if err != nil {
 			logError("handleMobileAuthRegister activate existing member", err)
 			jsonResponse(w, map[string]string{"error": "Gagal mengaktifkan akun member"}, 500)
 			return
 		}
+		go TriggerSync()
 		token := generateMobileToken(existingMemberID, phone)
 		jsonResponse(w, map[string]interface{}{
 			"success": true,
@@ -319,14 +320,15 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 	// Create brand new member
 	memberID := fmt.Sprintf("YMB-%s", strings.ToUpper(generateID("", 4)))
 	createdAt := now()
-	_, err = db.Exec(`INSERT INTO members (member_id, name, phone, email, pin_hash, points, tier, active, created_at)
-		VALUES (?, ?, ?, ?, ?, 0, 'basic', 1, ?)`,
+	_, err = db.Exec(`INSERT INTO members (member_id, name, phone, email, pin_hash, points, tier, active, created_at, sync_status)
+		VALUES (?, ?, ?, ?, ?, 0, 'basic', 1, ?, 'pending')`,
 		memberID, name, phone, email, pinHash, createdAt)
 	if err != nil {
 		logError("handleMobileAuthRegister insert", err)
 		jsonResponse(w, map[string]string{"error": "Gagal mendaftarkan member baru"}, 500)
 		return
 	}
+	go TriggerSync()
 
 	token := generateMobileToken(memberID, phone)
 	jsonResponse(w, map[string]interface{}{

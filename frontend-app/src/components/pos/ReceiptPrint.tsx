@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Printer, CheckCircle2, ArrowRight } from 'lucide-react'
 import type { POSCartItem } from '@/types/transaction'
 import type { Member } from '@/types/member'
+import { fetchSettings } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
 
 interface ReceiptPrintProps {
@@ -37,6 +39,16 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
   member,
   onNewTransaction,
 }) => {
+  const { data: settings = {} } = useQuery({
+    queryKey: ['system-settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+  })
+  const storeName = (settings['store_name'] || 'BAITURRAHMAN MART').toUpperCase()
+  const storeAddress = settings['store_address'] || "Masjid Jami' Baiturrahman"
+  const storePhone = settings['store_phone'] || ''
+  const receiptFooter = settings['receipt_footer'] || 'Jazakumullahu Khairan Katsiran\nBelanja Anda Berkah & Beramal Jariyah'
+
   const currentDate = new Date().toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'short',
@@ -77,10 +89,9 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
           >
             {/* Header */}
             <div className="text-center border-b border-dashed border-slate-300 pb-3 mb-2">
-              <h2 className="font-black text-sm tracking-wider">BAITURRAHMAN MART</h2>
-              <p className="text-[11px] text-slate-600">Masjid Jami' Baiturrahman</p>
-              <p className="text-[10px] text-slate-500">Jl. Cikumpa, Sukmajaya, Depok</p>
-              <p className="text-[10px] text-slate-400 mt-1">Telp: 0812-3456-7890</p>
+              <h2 className="font-black text-sm tracking-wider">{storeName}</h2>
+              <p className="text-[10px] text-slate-500 leading-tight">{storeAddress}</p>
+              {storePhone && <p className="text-[10px] text-slate-400 mt-1">Telp: {storePhone}</p>}
             </div>
 
             {/* Meta */}
@@ -172,10 +183,8 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
             </div>
 
             {/* Footer Message */}
-            <div className="text-center text-[10px] text-slate-500 pt-1 space-y-0.5">
-              <p className="font-bold text-slate-700">Jazakumullahu Khairan Katsiran</p>
-              <p>Belanja Anda Berkah & Beramal Jariyah</p>
-              <p className="text-[9px] text-slate-400">Barang yang dibeli tidak dapat ditukar kecuali perjanjian</p>
+            <div className="text-center text-[10px] text-slate-500 pt-1 space-y-0.5 whitespace-pre-line">
+              <p className="font-bold text-slate-700">{receiptFooter}</p>
             </div>
           </div>
         </div>

@@ -26,7 +26,8 @@ func setupMobileAuthTestDB(t *testing.T) (*sql.DB, func()) {
 		points INTEGER DEFAULT 0,
 		tier TEXT DEFAULT 'basic',
 		active INTEGER DEFAULT 1,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		sync_status TEXT DEFAULT 'synced'
 	)`)
 	if err != nil {
 		mockDB.Close()

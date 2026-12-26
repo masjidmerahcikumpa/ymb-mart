@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -83,6 +84,17 @@ func normalizeVersion(v string) string {
 
 // compareVersions returns -1 if a < b, 0 if a == b, and 1 if a > b.
 func compareVersions(a, b string) int {
+	aRaw := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(a), "v"), "V")
+	bRaw := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(b), "v"), "V")
+	aPre := ""
+	bPre := ""
+	if idx := strings.IndexByte(aRaw, '-'); idx >= 0 {
+		aPre = aRaw[idx+1:]
+	}
+	if idx := strings.IndexByte(bRaw, '-'); idx >= 0 {
+		bPre = bRaw[idx+1:]
+	}
+
 	pa := strings.Split(normalizeVersion(a), ".")
 	pb := strings.Split(normalizeVersion(b), ".")
 	maxLen := len(pa)
@@ -103,6 +115,18 @@ func compareVersions(a, b string) int {
 		if va > vb {
 			return 1
 		}
+	}
+	if aPre == "" && bPre != "" {
+		return 1
+	}
+	if aPre != "" && bPre == "" {
+		return -1
+	}
+	if aPre < bPre {
+		return -1
+	}
+	if aPre > bPre {
+		return 1
 	}
 	return 0
 }
@@ -137,8 +161,13 @@ func isAllowedUpdateHost(rawURL string, manifestURL string) bool {
 	if u.Scheme != "https" {
 		return false
 	}
+	if host == "github.com" {
+		if !strings.HasPrefix(strings.ToLower(u.Path), "/masjidmerahcikumpa/ymb-mart/") {
+			return false
+		}
+		return true
+	}
 	allowed := []string{
-		"github.com",
 		"objects.githubusercontent.com",
 		"release-assets.githubusercontent.com",
 		"github-releases.githubusercontent.com",
@@ -280,6 +309,8 @@ func handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if result.Reason == "" {
 			result.Reason = err.Error()
+		} else {
+			result.Reason = result.Reason + " | " + err.Error()
 		}
 		result.LatestVersion = result.CurrentVersion
 		jsonResponse(w, result, 200)
@@ -315,7 +346,10 @@ func handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := executeSelfUpdate(r.Context(), exePath, runtime.GOARCH); err != nil {
+	dlCtx, dlCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer dlCancel()
+
+	if err := executeSelfUpdate(dlCtx, exePath, runtime.GOARCH); err != nil {
 		jsonResponse(w, map[string]string{"error": err.Error()}, 500)
 		return
 	}
@@ -339,11 +373,24 @@ func executeSelfUpdate(ctx context.Context, exePath string, expectedArch string)
 	updateInProgress = true
 	updateMu.Unlock()
 
+	keepLock := false
 	defer func() {
-		updateMu.Lock()
-		updateInProgress = false
-		updateMu.Unlock()
+		if !keepLock {
+			updateMu.Lock()
+			updateInProgress = false
+			updateMu.Unlock()
+		}
 	}()
+
+	// Verify directory write permission before downloading
+	exeDir := filepath.Dir(exePath)
+	probe, pErr := os.CreateTemp(exeDir, ".ymb-write-check-*")
+	if pErr != nil {
+		return fmt.Errorf("folder aplikasi tidak dapat ditulisi (perlu izin admin): %w", pErr)
+	}
+	probeName := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(probeName)
 
 	manifest, err := fetchReleaseManifest(ctx)
 	if err != nil {
@@ -360,31 +407,45 @@ func executeSelfUpdate(ctx context.Context, exePath string, expectedArch string)
 
 	newPath := exePath + ".new"
 	oldPath := exePath + ".old"
-	os.Remove(newPath)
+	_ = os.Remove(newPath)
 
 	if err := downloadAndVerifyBinary(ctx, manifest, newPath, expectedHash, expectedArch); err != nil {
-		os.Remove(newPath)
+		_ = os.Remove(newPath)
 		return err
 	}
 
-	// Best-effort checkpoint SQLite WAL before swapping binary
+	// Best-effort sync flush before swapping binary
+	if cloudDB != nil && !skipRestartForTest && os.Getenv("VERCEL") != "1" {
+		_ = DoSync()
+	}
+
+	// Lock checkoutMu across WAL checkpoint + atomic swap
+	checkoutMu.Lock()
+	defer checkoutMu.Unlock()
+
 	if db != nil && os.Getenv("VERCEL") != "1" {
 		db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	}
 
-	os.Remove(oldPath)
+	if err := os.Remove(oldPath); err != nil && !os.IsNotExist(err) {
+		_ = os.Remove(newPath)
+		return fmt.Errorf("gagal menghapus backup binary lama (.old): %w", err)
+	}
 	if err := os.Rename(exePath, oldPath); err != nil {
-		os.Remove(newPath)
+		_ = os.Remove(newPath)
 		return fmt.Errorf("gagal mengarsipkan binary lama: %w", err)
 	}
 
 	if err := os.Rename(newPath, exePath); err != nil {
 		// Rollback immediately to avoid leaving missing exe
 		_ = os.Rename(oldPath, exePath)
-		os.Remove(newPath)
+		_ = os.Remove(newPath)
 		return fmt.Errorf("gagal memasang binary baru (rollback berhasil): %w", err)
 	}
 
+	if !skipRestartForTest {
+		keepLock = true
+	}
 	return nil
 }
 
@@ -428,7 +489,10 @@ func downloadAndVerifyBinary(ctx context.Context, manifest *ReleaseManifest, des
 	if written < minUpdateBinarySize {
 		return fmt.Errorf("ukuran file pembaruan tidak valid (%d bytes)", written)
 	}
-	if manifest.Size > 0 && written != manifest.Size {
+	if manifest.Size <= 0 {
+		return fmt.Errorf("ukuran file pada manifest tidak valid")
+	}
+	if written != manifest.Size {
 		return fmt.Errorf("ukuran file tidak sesuai manifest (unduh %d, seharusnya %d bytes)", written, manifest.Size)
 	}
 

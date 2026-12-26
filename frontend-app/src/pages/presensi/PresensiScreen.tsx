@@ -190,11 +190,7 @@ export const PresensiScreen: React.FC = () => {
         }
       } catch {
         if (!isCancelled) {
-          setQrDataUrl(
-            `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=4&data=${encodeURIComponent(
-              computedTargetUrl
-            )}`
-          )
+          setQrDataUrl('')
         }
       }
     }
@@ -204,49 +200,85 @@ export const PresensiScreen: React.FC = () => {
     }
   }, [computedTargetUrl, presensiType])
 
-  // 6. Realtime Listener: WebSocket & BroadcastChannel for Attendance
+  // 6. Realtime Listener: WebSocket & BroadcastChannel (deduped + exponential backoff + unmount guard)
   useEffect(() => {
+    let isMounted = true
     let ws: WebSocket | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let dismissTimer: ReturnType<typeof setTimeout> | null = null
+    let retryDelay = 1000
+    const seenEvents = new Map<string, number>()
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = `${protocol}//${window.location.host}/ws`
 
     const handleAttendanceMessage = (data: {
+      id?: number
       cashier_name?: string
       username?: string
       type?: 'masuk' | 'pulang'
       time?: string
     }) => {
-      if (data && (data.cashier_name || data.username)) {
-        playAttendanceSuccess()
-        setRecentAttendee({
-          name: data.cashier_name || data.username || 'Kasir',
-          username: data.username || '',
-          type: data.type || 'masuk',
-          time: data.time || new Date().toLocaleTimeString('id-ID'),
-        })
-        refreshTodaySummary()
-        // Auto-dismiss alert after 8 seconds
-        setTimeout(() => {
-          setRecentAttendee(null)
-        }, 8000)
+      if (!data || (!data.cashier_name && !data.username)) return
+      const key = `${data.username || ''}|${data.type || ''}|${data.time || ''}`
+      const now = Date.now()
+      const lastSeen = seenEvents.get(key) || 0
+      if (now - lastSeen < 5000) return
+      seenEvents.set(key, now)
+
+      playAttendanceSuccess()
+      setRecentAttendee({
+        name: data.cashier_name || data.username || 'Kasir',
+        username: data.username || '',
+        type: data.type || 'masuk',
+        time: data.time || new Date().toLocaleTimeString('id-ID'),
+      })
+      refreshTodaySummary()
+      if (dismissTimer) clearTimeout(dismissTimer)
+      dismissTimer = setTimeout(() => {
+        if (isMounted) setRecentAttendee(null)
+      }, 8000)
+    }
+
+    const scheduleReconnect = () => {
+      if (!isMounted) return
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      reconnectTimer = setTimeout(connectWS, retryDelay)
+      retryDelay = Math.min(retryDelay * 2, 16000)
+    }
+
+    const connectWS = () => {
+      if (!isMounted) return
+      try {
+        ws = new WebSocket(wsUrl)
+        ws.onopen = () => {
+          retryDelay = 1000
+        }
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data)
+            if (msg.type === 'attendance_recorded' && msg.data) {
+              handleAttendanceMessage(msg.data)
+            }
+          } catch {
+            // ignore
+          }
+        }
+        ws.onclose = () => {
+          ws = null
+          scheduleReconnect()
+        }
+        ws.onerror = () => {
+          try {
+            ws?.close()
+          } catch {}
+        }
+      } catch {
+        scheduleReconnect()
       }
     }
 
-    try {
-      ws = new WebSocket(wsUrl)
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data)
-          if (msg.type === 'attendance_recorded' && msg.data) {
-            handleAttendanceMessage(msg.data)
-          }
-        } catch {
-          // ignore
-        }
-      }
-    } catch {
-      // ignore
-    }
+    connectWS()
 
     // BroadcastChannel support
     let channel: BroadcastChannel | null = null
@@ -260,7 +292,13 @@ export const PresensiScreen: React.FC = () => {
     }
 
     return () => {
-      if (ws) ws.close()
+      isMounted = false
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      if (dismissTimer) clearTimeout(dismissTimer)
+      if (ws) {
+        ws.onclose = null
+        ws.close()
+      }
       if (channel) channel.close()
     }
   }, [])

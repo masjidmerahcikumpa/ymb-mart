@@ -50,6 +50,7 @@ export const TransactionHistory: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       setIsDetailOpen(false)
     },
     onError: (err: Error) => {

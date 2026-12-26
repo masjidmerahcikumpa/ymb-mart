@@ -91,6 +91,9 @@ export const SystemSettings: React.FC = () => {
     mutationFn: updateSettings,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['system-settings'] })
+      queryClient.invalidateQueries({ queryKey: ['system-settings-ads'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
+      queryClient.invalidateQueries({ queryKey: ['ai-restock-candidates'] })
       showToast('Pengaturan toko berhasil disimpan & disinkronkan!')
     },
     onError: (err: Error) => {
@@ -104,6 +107,7 @@ export const SystemSettings: React.FC = () => {
       refetchSync()
       queryClient.invalidateQueries({ queryKey: ['admin-products'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       queryClient.invalidateQueries({ queryKey: ['users'] })
       queryClient.invalidateQueries({ queryKey: ['categories'] })
       showToast(res?.message || 'Sinkronisasi cloud Turso selesai!')
@@ -602,9 +606,9 @@ export const SystemSettings: React.FC = () => {
                     </label>
                     <input
                       type="number"
-                      value={formData['default_opening_cash'] || '200000'}
-                      onChange={(e) => handleChange('default_opening_cash', e.target.value)}
-                      placeholder="Contoh: 200000"
+                      value={formData['opening_cash'] ?? formData['default_opening_cash'] ?? '500000'}
+                      onChange={(e) => handleChange('opening_cash', e.target.value)}
+                      placeholder="Contoh: 500000"
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
                     />
                     <p className="text-[10px] text-slate-400 mt-1">
@@ -622,6 +626,7 @@ export const SystemSettings: React.FC = () => {
                       type="number"
                       min="0"
                       max="100"
+                      step="0.5"
                       value={formData['ppn_rate'] || '0'}
                       onChange={(e) => handleChange('ppn_rate', e.target.value)}
                       placeholder="0"
@@ -632,23 +637,84 @@ export const SystemSettings: React.FC = () => {
                     </p>
                   </div>
 
-                  {/* AI Restock Threshold */}
+                  {/* Low Stock Threshold */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                       <Bot className="w-3 h-3 text-indigo-500" />
-                      <span>Threshold Stok Kritis AI (Unit)</span>
+                      <span>Threshold Stok Kritis Global (Unit)</span>
                     </label>
                     <input
                       type="number"
                       min="1"
-                      value={formData['ai_stock_threshold'] || '10'}
-                      onChange={(e) => handleChange('ai_stock_threshold', e.target.value)}
+                      value={formData['low_stock_threshold'] ?? formData['ai_stock_threshold'] ?? '10'}
+                      onChange={(e) => handleChange('low_stock_threshold', e.target.value)}
                       placeholder="10"
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
                     />
                     <p className="text-[10px] text-slate-400 mt-1">
-                      Batas jumlah stok barang yang memicu peringatan restock cerdas AI.
+                      Batas stok default untuk peringatan restock (jika min_stock produk = 0).
                     </p>
+                  </div>
+
+                  {/* E-Trans Admin Fee */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Biaya Admin E-Trans Default (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData['etrans_admin_fee'] || '1500'}
+                      onChange={(e) => handleChange('etrans_admin_fee', e.target.value)}
+                      placeholder="1500"
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
+                    />
+                  </div>
+
+                  {/* Public Presensi URL */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      URL Publik Presensi QR
+                    </label>
+                    <input
+                      type="text"
+                      value={formData['public_presensi_url'] || ''}
+                      onChange={(e) => handleChange('public_presensi_url', e.target.value)}
+                      placeholder="https://ymb-mart.vercel.app"
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#8b1538]"
+                    />
+                  </div>
+
+                  {/* Bank Transfer Info */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Nama Bank Transfer</label>
+                    <input
+                      type="text"
+                      value={formData['bank_name'] || ''}
+                      onChange={(e) => handleChange('bank_name', e.target.value)}
+                      placeholder="Contoh: Bank Syariah Indonesia (BSI)"
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">No. Rekening</label>
+                    <input
+                      type="text"
+                      value={formData['bank_account_no'] || ''}
+                      onChange={(e) => handleChange('bank_account_no', e.target.value)}
+                      placeholder="Nomor rekening toko"
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#8b1538]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Atas Nama Rekening</label>
+                    <input
+                      type="text"
+                      value={formData['bank_account_name'] || ''}
+                      onChange={(e) => handleChange('bank_account_name', e.target.value)}
+                      placeholder="Contoh: DKM Masjid Jami' Baiturrahman"
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
+                    />
                   </div>
                 </div>
               </div>

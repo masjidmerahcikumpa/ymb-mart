@@ -378,10 +378,10 @@ flowchart TD
   6. Sertakan `override_price`, `override_manager`, `override_reason` pada sync `tx_items`.
   7. Gunakan transaksi dengan `PRAGMA foreign_keys = OFF` (atau remapping UUID/SKU natural key) saat rekonsiliasi ID `products`.
 - **Checklist**:
-  - [ ] Fix push `members` (`created_at` + `pin_hash`) & trigger dari `mobile_auth.go`.
-  - [ ] Stop duplikasi `online_order_items` + sync `reserved_stock`, GPS, `push_token`, `customer_push_tokens`.
-  - [ ] Sync 2-arah `settings` & audit columns `tx_items`.
-  - [ ] Fix double stock deduction, remap `shift_id` multi-PC, dan FK rewrite produk.
+  - [x] Fix push `members` (`created_at` + `pin_hash`) & trigger dari `mobile_auth.go`.
+  - [x] Stop duplikasi `online_order_items` + sync `reserved_stock`, GPS, `push_token`, `customer_push_tokens`.
+  - [x] Sync 2-arah `settings` & audit columns `tx_items`.
+  - [x] Fix double stock deduction, remap `shift_id` multi-PC, dan FK rewrite produk.
 
 ### `W3-02` Urutan DDL `main.go`, SQLite Concurrency & Kebijakan PPN
 - **Severity**: `P1 Critical`
@@ -399,9 +399,9 @@ flowchart TD
   4. Hapus reset paksa `ppn_rate='0'` saat startup; implementasikan kalkulasi PPN/`tax_rate` dinamis atau putuskan sembunyikan UI PPN jika nonaktif.
   5. Ganti `date('now', 'localtime', ...)` dengan parameter tanggal WIB di `handleSalesTrend`.
 - **Checklist**:
-  - [ ] Fix urutan DDL `stock_opname_*` + bump `schema_migrations` ke v5.
-  - [ ] Set `SetMaxOpenConns(1)` / DSN PRAGMA + start `InitSyncEngine` setelah migrasi selesai.
-  - [ ] Hapus reset paksa `ppn_rate='0'` + perbaiki timezone `handleSalesTrend`.
+  - [x] Fix urutan DDL `stock_opname_*` + bump `schema_migrations` ke v5.
+  - [x] Set `SetMaxOpenConns(1)` / DSN PRAGMA + start `InitSyncEngine` setelah migrasi selesai.
+  - [x] Hapus reset paksa `ppn_rate='0'` + perbaiki timezone `handleSalesTrend`.
 
 ### `W3-03` Penyatuan Key Settings, Offline QRIS & ReceiptPrint
 - **Severity**: `P1 Critical`
@@ -421,9 +421,9 @@ flowchart TD
   5. Selaraskan `old_price` / `promo_tag`, tambahkan `@keyframes marquee`, dan perbaiki counter `loadedCount` di `CustomerAdManager.tsx`.
   6. Simpan `promo_price` dan `promo_active` pada `handleAddProduct`.
 - **Checklist**:
-  - [ ] Satukan canonical keys di `SystemSettings.tsx`, backend, dan seluruh komponen POS.
-  - [ ] Hapus QRIS/rekening dummy & `api.qrserver.com` dari `PaymentModal.tsx`.
-  - [ ] Hubungkan `ReceiptPrint.tsx` ke settings toko & perbaiki `StockMonitoring.tsx`, `CustomerAdManager.tsx`, `handleAddProduct`.
+  - [x] Satukan canonical keys di `SystemSettings.tsx`, backend, dan seluruh komponen POS.
+  - [x] Hapus QRIS/rekening dummy & `api.qrserver.com` dari `PaymentModal.tsx`.
+  - [x] Hubungkan `ReceiptPrint.tsx` ke settings toko & perbaiki `StockMonitoring.tsx`, `CustomerAdManager.tsx`, `handleAddProduct`.
 
 ### `W3-04` Fix Customer Display (`/customer`) WS Leak & Checkout Total 0
 - **Severity**: `P1 Critical`
@@ -438,41 +438,41 @@ flowchart TD
   3. Pertahankan `items`, `grand_total`, dan `cashier` saat broadcast `new_transaction`, panggil `setGrandTotal(data.grand_total)` di `CustomerScreen`, dan tunda `reset_display` beberapa detik (misal 5s setelah bayar) agar pembeli sempat melihat total & kembalian.
   4. Ambil nama kasir riil dari `useAuthStore.getState().user?.displayName`.
 - **Checklist**:
-  - [ ] Hapus `[grandTotal]` dari deps WS + guard unmount + exponential backoff + state recovery.
-  - [ ] Perbaiki urutan `clearCart()` vs `broadcastNewTransaction()` + kirim `items`/`grand_total`/`cashier`.
-  - [ ] Gunakan nama kasir riil dari `useAuthStore`.
+  - [x] Hapus `[grandTotal]` dari deps WS + guard unmount + exponential backoff + state recovery.
+  - [x] Perbaiki urutan `clearCart()` vs `broadcastNewTransaction()` + kirim `items`/`grand_total`/`cashier`.
+  - [x] Gunakan nama kasir riil dari `useAuthStore`.
 
 ### `W3-05` Tutup Gap Fitur React SPA vs PRD & Legacy HTML
 - **Severity**: `P2 Medium`
 - **File Terdampak**: `POSScreen.tsx`, `CartTable.tsx`, `ProductCard.tsx`, `LoginScreen.tsx`, `ShiftReports.tsx`, `ProductManagement.tsx`, `MemberManagement.tsx`, `PortalScreen.tsx`, `PresensiScreen.tsx`, `ShiftModal.tsx`, `App.tsx`, `useBarcodeScanner.ts`, `usePOSShortcuts.ts`, `server.go:135-148`
 - **Item Paritas Konkret**:
-  - [ ] **Price Override + Manager Approval UI** di `CartTable.tsx`/`POSScreen.tsx` (konek ke `POST /api/override/approve`).
-  - [ ] **UI Diskon per Item & Keranjang** (hubungkan ke `usePOSStore.setDiscount`).
-  - [ ] **Stock Opname Lock Badge & Guard** di `ProductCard.tsx`/`POSScreen.tsx` + listener WS `opname_status_changed`.
-  - [ ] **Real-time WS Alert Order Online** di `POSScreen.tsx` (ganti polling 15s, double-chime audio, auto-dismiss toast, `Esc` menutup modal).
-  - [ ] **Barcode Scanner & Shortcuts**: isolasi scanner dari `<input>` fokus (agar tidak mengotori `searchQuery`), memoize handler `usePOSShortcuts`, cegah shortcut aktif di dalam modal, lengkapi shortcut PRD (`F1` Help, `F6`/`F7` Shift/Kas, `F10` QRIS).
-  - [ ] **Force PIN Change** saat `password_changed === 0` di `LoginScreen.tsx`.
-  - [ ] **Member Edit & Delete** (`PUT`/`DELETE /api/members/:id` di `server.go`/`handlers.go` + tombol di `MemberManagement.tsx`).
-  - [ ] **Admin Force-Close Shift** di `ShiftReports.tsx` (`POST /api/shifts/:id`).
-  - [ ] **Export CSV Server-Side (UTF-8 BOM)** di `ShiftReports.tsx` & `ProductManagement.tsx` (gunakan endpoint `/api/reports/*/export-csv`; perbaiki CSV quoting di `DailyReportView.tsx`).
-  - [ ] **Render Foto Produk (`image_url`)** di POS `ProductCard.tsx` + badge status sync Turso di `POSScreen.tsx` + input qty manual di `CartTable.tsx`.
-  - [ ] **Portal Live Status** di `PortalScreen.tsx` (fetch `/health`, `/api/sync/status`, `/api/shifts/active`).
-  - [ ] **Cache Invalidation Konsisten**: invalidasi `['pos-products']` di seluruh mutasi produk/stok/opname/tx Admin.
-  - [ ] **Route Parity `App.tsx`**: tangani `/dashboard`, `/admin-dashboard`, `/v2`, `/receipt` (query param `?tx=`).
-  - [ ] **Presensi**: hapus double-chime (`BroadcastChannel` vs WS), tambah WS auto-reconnect, ganti fallback QR `api.qrserver.com` dengan library lokal `qrcode` yang sudah terinstall, dan tambah opsi kamera scanner.
-  - [ ] **ShiftModal Close Summary**: simpan snapshot nama kasir sebelum `onShiftUpdated()` mengosongkan `currentShift`.
-  - [ ] **Audit Scrollbar**: hapus `.customer-scroll::-webkit-scrollbar` di `CustomerScreen.tsx:318` dan tambah `no-scrollbar` di container scrollable sesuai `AI_RULES.md`.
+  - [x] **Price Override + Manager Approval UI** di `CartTable.tsx`/`POSScreen.tsx` (konek ke `POST /api/override/approve`).
+  - [x] **UI Diskon per Item & Keranjang** (hubungkan ke `usePOSStore.setDiscount`).
+  - [x] **Stock Opname Lock Badge & Guard** di `ProductCard.tsx`/`POSScreen.tsx` + listener WS `opname_status_changed`.
+  - [x] **Real-time WS Alert Order Online** di `POSScreen.tsx` (ganti polling 15s, double-chime audio, auto-dismiss toast, `Esc` menutup modal).
+  - [x] **Barcode Scanner & Shortcuts**: isolasi scanner dari `<input>` fokus (agar tidak mengotori `searchQuery`), memoize handler `usePOSShortcuts`, cegah shortcut aktif di dalam modal, lengkapi shortcut PRD (`F1` Help, `F6`/`F7` Shift/Kas, `F10` QRIS).
+  - [x] **Force PIN Change** saat `password_changed === 0` di `LoginScreen.tsx`.
+  - [x] **Member Edit & Delete** (`PUT`/`DELETE /api/members/:id` di `server.go`/`handlers.go` + tombol di `MemberManagement.tsx`).
+  - [x] **Admin Force-Close Shift** di `ShiftReports.tsx` (`POST /api/shifts/:id`).
+  - [x] **Export CSV Server-Side (UTF-8 BOM)** di `ShiftReports.tsx` & `ProductManagement.tsx` (gunakan endpoint `/api/reports/*/export-csv`; perbaiki CSV quoting di `DailyReportView.tsx`).
+  - [x] **Render Foto Produk (`image_url`)** di POS `ProductCard.tsx` + badge status sync Turso di `POSScreen.tsx` + input qty manual di `CartTable.tsx`.
+  - [x] **Portal Live Status** di `PortalScreen.tsx` (fetch `/health`, `/api/sync/status`, `/api/shifts/active`).
+  - [x] **Cache Invalidation Konsisten**: invalidasi `['pos-products']` di seluruh mutasi produk/stok/opname/tx Admin.
+  - [x] **Route Parity `App.tsx`**: tangani `/dashboard`, `/admin-dashboard`, `/v2`, `/receipt` (query param `?tx=`).
+  - [ ] **Presensi**: [x] hapus double-chime (`BroadcastChannel` vs WS), WS auto-reconnect, ganti fallback QR `api.qrserver.com` dengan library lokal `qrcode`; [ ] opsional kamera scanner browser (`BarcodeDetector`) belum ditambahkan.
+  - [x] **ShiftModal Close Summary**: simpan snapshot nama kasir sebelum `onShiftUpdated()` mengosongkan `currentShift`.
+  - [x] **Audit Scrollbar**: hapus `.customer-scroll::-webkit-scrollbar` di `CustomerScreen.tsx:318` dan tambah `no-scrollbar` di container scrollable sesuai `AI_RULES.md`.
 
 ### `W3-06` Hardening Auto-Updater (`updater.go`, `updater_windows.go`)
 - **Severity**: `P2 Medium`
 - **File Terdampak**: `updater.go:74-82, 137-148, 286-348, 370-468`, `updater_windows.go:16`
 - **Rencana Perbaikan Spesifik**:
-  - [ ] Perketat `isAllowedUpdateHost` agar memvalidasi path repo `/masjidmerahcikumpa/ymb-mart/` (bukan sembarang repo GitHub).
-  - [ ] Flush `DoSync()` & kunci `checkoutMu` sebelum `db.Close()` dan restart; jangan lepas `updateInProgress` sebelum proses restart dimulai.
-  - [ ] Wajibkan `manifest.Size > 0`, cek permission tulis `exeDir`, tangani error `os.Remove(oldPath)`.
-  - [ ] Escape path executable di `updater_windows.go` terhadap karakter `&`, `%`, `^`, `!`, `"`.
-  - [ ] Tampilkan error fetch manifest di `handleCheckUpdate` meski `result.Reason` terisi; dukung pre-release suffix di `normalizeVersion`.
-  - [ ] Pertimbangkan rollback otomatis ke `.old` jika startup binary baru gagal & download async terpisah dari `r.Context()`.
+  - [x] Perketat `isAllowedUpdateHost` agar memvalidasi path repo `/masjidmerahcikumpa/ymb-mart/` (bukan sembarang repo GitHub).
+  - [x] Flush `DoSync()` & kunci `checkoutMu` sebelum `db.Close()` dan restart; jangan lepas `updateInProgress` sebelum proses restart dimulai.
+  - [x] Wajibkan `manifest.Size > 0`, cek permission tulis `exeDir`, tangani error `os.Remove(oldPath)`.
+  - [x] Escape path executable di `updater_windows.go` terhadap karakter `&`, `%`, `^`, `!`, `"`.
+  - [x] Tampilkan error fetch manifest di `handleCheckUpdate` meski `result.Reason` terisi; dukung pre-release suffix di `normalizeVersion`.
+  - [x] Pertimbangkan rollback otomatis ke `.old` jika startup binary baru gagal & download async terpisah dari `r.Context()`.
 
 ---
 

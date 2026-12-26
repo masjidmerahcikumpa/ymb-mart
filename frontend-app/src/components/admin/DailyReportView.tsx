@@ -35,10 +35,17 @@ export const DailyReportView: React.FC = () => {
     refetchInterval: 60000,
   })
 
-  // Export CSV
+  // Export CSV (UTF-8 BOM + RFC4180 quoting)
   const handleExportCSV = () => {
     if (!report) return
-    const rows = [
+    const escapeCSV = (val: unknown) => {
+      const s = String(val ?? '')
+      if (/[",\n\r]/.test(s)) {
+        return `"${s.replace(/"/g, '""')}"`
+      }
+      return s
+    }
+    const rows: unknown[][] = [
       ['LAPORAN REKAP PENJUALAN - BAITURRAHMAN MART'],
       ['Periode', report.date],
       [''],
@@ -54,17 +61,18 @@ export const DailyReportView: React.FC = () => {
       [''],
       ['TOP 10 PRODUK TERLARIS'],
       ['Nama Produk', 'Jumlah Terjual (Qty)', 'Total Pendapatan (Rp)'],
-      ...(report.top_items || []).map((it) => [`"${(it.name || '').replace(/"/g, '""')}"`, it.qty, it.revenue]),
+      ...(report.top_items || []).map((it) => [it.name || '', it.qty, it.revenue]),
     ]
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' + rows.map((e) => e.join(',')).join('\n')
-    const encodedUri = encodeURI(csvContent)
+    const csvString = '\uFEFF' + rows.map((r) => r.map(escapeCSV).join(',')).join('\r\n')
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' })
+    const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
+    link.href = url
     link.setAttribute('download', `rekap_penjualan_${report.date.replace(/\s+/g, '_')}.csv`)
     document.body.appendChild(link)
     link.click()
+    window.URL.revokeObjectURL(url)
     document.body.removeChild(link)
   }
 

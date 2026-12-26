@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   X,
   Clock,
@@ -13,7 +14,7 @@ import {
   LogOut,
 } from 'lucide-react'
 import type { Shift } from '@/types/shift'
-import { openShift, closeShift, logCash, type CloseShiftResponse } from '@/services/api'
+import { openShift, closeShift, logCash, fetchSettings, type CloseShiftResponse } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
 import { showShiftCloseAlert } from '@/utils/alert'
 
@@ -51,6 +52,13 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('')
   const [showDenomCalc, setShowDenomCalc] = useState<boolean>(false)
   const [closeSummaryResult, setCloseSummaryResult] = useState<CloseShiftResponse | null>(null)
+  const [closedCashierName, setClosedCashierName] = useState<string>('')
+  const { data: settings = {} } = useQuery({
+    queryKey: ['system-settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+  })
+  const defaultOpeningCash = String(settings['opening_cash'] || settings['default_opening_cash'] || '500000')
   const [denomCounts, setDenomCounts] = useState<{ [key: string]: number }>({
     '100k': 0,
     '50k': 0,
@@ -79,12 +87,12 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
         coin: 0,
       })
       if (mode === 'open') {
-        setAmountStr('500000')
+        setAmountStr(defaultOpeningCash)
       } else {
         setAmountStr('')
       }
     }
-  }, [isOpen, mode])
+  }, [isOpen, mode, defaultOpeningCash])
 
   if (!isOpen) return null
 
@@ -112,6 +120,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
         onShiftUpdated()
         onClose()
       } else if (mode === 'close') {
+        const cashierSnap = currentShift?.cashier_name || currentShift?.cashier || 'Kasir'
         const res = await closeShift(expectedClosing, parsedAmount, notes)
 
         // Alert SweetAlert2 laporan tutup shift
@@ -125,6 +134,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
           discrepancy: res.discrepancy || 0,
         })
 
+        setClosedCashierName(cashierSnap)
         setCloseSummaryResult(res)
         onShiftUpdated()
         return
@@ -194,7 +204,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                 <p className="font-bold text-slate-900 text-sm">BAITURRAHMAN MART</p>
                 <p className="text-[10px] text-slate-500">BUKTI TUTUP BUKU SHIFT KASIR</p>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  Petugas: {currentShift?.cashier_name || currentShift?.cashier || 'Kasir'} • Shift #{closeSummaryResult.shift_id}
+                  Petugas: {closedCashierName || currentShift?.cashier_name || currentShift?.cashier || 'Kasir'} • Shift #{closeSummaryResult.shift_id}
                 </p>
               </div>
 
@@ -242,7 +252,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
               <div className="text-center pb-2 border-b border-black">
                 <p className="font-bold text-sm">BAITURRAHMAN MART</p>
                 <p className="text-[10px]">TUTUP SHIFT KASIR #{closeSummaryResult.shift_id}</p>
-                <p className="text-[10px]">Kasir: {currentShift?.cashier_name || currentShift?.cashier || 'Kasir'}</p>
+                <p className="text-[10px]">Kasir: {closedCashierName || currentShift?.cashier_name || currentShift?.cashier || 'Kasir'}</p>
                 <p className="text-[10px]">Waktu: {new Date().toLocaleString('id-ID')}</p>
               </div>
               <div className="py-2 border-b border-black space-y-1">

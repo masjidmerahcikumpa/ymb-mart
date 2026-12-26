@@ -70,3 +70,12 @@ aside nav {
   -ms-overflow-style: none !important;
   scrollbar-width: none !important;
 }
+
+@keyframes marquee {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}

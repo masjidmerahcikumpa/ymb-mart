@@ -4,20 +4,42 @@ interface UseBarcodeScannerOptions {
   onScan: (barcode: string) => void;
   maxIntervalMs?: number;
   minChars?: number;
+  enabled?: boolean;
 }
 
 export function useBarcodeScanner({
   onScan,
   maxIntervalMs = 50,
   minChars = 3,
+  enabled = true,
 }: UseBarcodeScannerOptions) {
   const bufferRef = useRef<string>('')
   const lastKeyTimeRef = useRef<number>(0)
+  const onScanRef = useRef(onScan)
+  onScanRef.current = onScan
 
   useEffect(() => {
+    if (!enabled) {
+      bufferRef.current = ''
+      return
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ignore navigation / special function keys
       if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key)) {
+        return
+      }
+
+      // Ignore keystrokes when typing inside form fields
+      const active = document.activeElement
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          (active as HTMLElement).isContentEditable)
+      ) {
+        bufferRef.current = ''
         return
       }
 
@@ -30,7 +52,7 @@ export function useBarcodeScanner({
           e.preventDefault()
           const scannedCode = bufferRef.current.trim()
           bufferRef.current = ''
-          onScan(scannedCode)
+          onScanRef.current(scannedCode)
         } else {
           bufferRef.current = ''
         }
@@ -54,6 +76,6 @@ export function useBarcodeScanner({
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [onScan, maxIntervalMs, minChars])
+  }, [maxIntervalMs, minChars, enabled])
 }
 

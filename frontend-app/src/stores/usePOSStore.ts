@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Product } from '@/types/product'
 import type { POSCartItem } from '@/types/transaction'
 import type { Member } from '@/types/member'
+import { useAuthStore } from '@/stores/useAuthStore'
 import { broadcastCartUpdate, broadcastResetDisplay } from '@/utils/customerDisplay'
 
 interface POSState {
@@ -9,14 +10,23 @@ interface POSState {
   selectedMember: Member | null
   taxRate: number // default 0%
   infaqAmount: number
+  cartDiscount: number
 
   addItem: (product: Product, qty?: number) => void
   removeItem: (productId: number) => void
   updateQty: (productId: number, qty: number) => void
   setDiscount: (productId: number, discount: number) => void
+  setCartDiscount: (discount: number) => void
+  setItemOverride: (
+    productId: number,
+    overridePrice: number,
+    overrideToken: string,
+    overrideReason: string,
+    overrideManager: string
+  ) => void
   setMember: (member: Member | null) => void
   setInfaq: (amount: number) => void
-  clearCart: () => void
+  clearCart: (silentDisplay?: boolean) => void
   loadCart: (items: POSCartItem[]) => void
 
   getSubtotal: () => number
@@ -25,12 +35,17 @@ interface POSState {
   getTotalItems: () => number
 }
 
+function getActiveCashierName(): string {
+  const user = useAuthStore.getState().user
+  return user?.displayName || user?.username || 'Kasir'
+}
+
 export const usePOSStore = create<POSState>((set, get) => {
   const notifyCustomer = () => {
     const items = get().items
     const total = get().getGrandTotal()
     const memberName = get().selectedMember?.name || '-'
-    broadcastCartUpdate(items, total, 'Kasir', memberName)
+    broadcastCartUpdate(items, total, getActiveCashierName(), memberName)
   }
 
   return {
@@ -38,6 +53,7 @@ export const usePOSStore = create<POSState>((set, get) => {
     selectedMember: null,
     taxRate: 0,
     infaqAmount: 0,
+    cartDiscount: 0,
 
     addItem: (product: Product, qty = 1) => {
       set((state) => {
@@ -56,7 +72,7 @@ export const usePOSStore = create<POSState>((set, get) => {
           next[existingIndex] = {
             ...current,
             qty: newQty,
-            subtotal: newQty * current.price - current.discount,
+            subtotal: Math.max(0, newQty * current.price - current.discount),
           }
           return { items: next }
         }
@@ -68,6 +84,7 @@ export const usePOSStore = create<POSState>((set, get) => {
           product,
           qty: initialQty,
           price: effectivePrice,
+          originalPrice: effectivePrice,
           discount: 0,
           subtotal: initialQty * effectivePrice,
         }
@@ -96,7 +113,7 @@ export const usePOSStore = create<POSState>((set, get) => {
             return {
               ...it,
               qty: clampedQty,
-              subtotal: clampedQty * it.price - it.discount,
+              subtotal: Math.max(0, clampedQty * it.price - it.discount),
             }
           }
           return it
@@ -109,10 +126,36 @@ export const usePOSStore = create<POSState>((set, get) => {
       set((state) => ({
         items: state.items.map((it) => {
           if (it.product.id === productId) {
+            const safeDisc = Math.max(0, Math.min(discount, it.qty * it.price))
             return {
               ...it,
-              discount,
-              subtotal: Math.max(0, it.qty * it.price - discount),
+              discount: safeDisc,
+              subtotal: Math.max(0, it.qty * it.price - safeDisc),
+            }
+          }
+          return it
+        }),
+      }))
+      notifyCustomer()
+    },
+
+    setCartDiscount: (discount: number) => {
+      set({ cartDiscount: Math.max(0, discount) })
+      notifyCustomer()
+    },
+
+    setItemOverride: (productId, overridePrice, overrideToken, overrideReason, overrideManager) => {
+      set((state) => ({
+        items: state.items.map((it) => {
+          if (it.product.id === productId) {
+            return {
+              ...it,
+              price: overridePrice,
+              overridePrice,
+              overrideToken,
+              overrideReason,
+              overrideManager,
+              subtotal: Math.max(0, it.qty * overridePrice - it.discount),
             }
           }
           return it
@@ -127,13 +170,15 @@ export const usePOSStore = create<POSState>((set, get) => {
     },
 
     setInfaq: (amount: number) => {
-      set({ infaqAmount: amount })
+      set({ infaqAmount: Math.max(0, amount) })
       notifyCustomer()
     },
 
-    clearCart: () => {
-      set({ items: [], selectedMember: null, infaqAmount: 0 })
-      broadcastResetDisplay('Kasir')
+    clearCart: (silentDisplay = false) => {
+      set({ items: [], selectedMember: null, infaqAmount: 0, cartDiscount: 0 })
+      if (!silentDisplay) {
+        broadcastResetDisplay(getActiveCashierName())
+      }
     },
 
     loadCart: (items: POSCartItem[]) => {
@@ -146,7 +191,8 @@ export const usePOSStore = create<POSState>((set, get) => {
     },
 
     getTotalDiscount: () => {
-      return get().items.reduce((sum, it) => sum + it.discount, 0)
+      const itemDisc = get().items.reduce((sum, it) => sum + it.discount, 0)
+      return itemDisc + get().cartDiscount
     },
 
     getGrandTotal: () => {

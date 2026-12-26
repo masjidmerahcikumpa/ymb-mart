@@ -60,6 +60,7 @@ export const StockOpname: React.FC = () => {
     mutationFn: createStockOpnameSession,
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['stock-opname-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       setIsNewModalOpen(false)
       setActiveSessionId(data.session_id)
       setNewNotes('')
@@ -91,6 +92,7 @@ export const StockOpname: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['stock-opname-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['admin-products'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       showSuccessAlert('Sukses', 'Stok fisik berhasil diterapkan ke seluruh master produk toko!')
     },
     onError: (err: Error) => {

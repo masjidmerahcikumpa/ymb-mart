@@ -1,11 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { X, Check, Banknote, QrCode, CreditCard, AlertCircle, Loader2 } from 'lucide-react'
 import { formatRupiah } from '@/utils/currency'
-import { broadcastShowQRIS, broadcastHideQRIS, broadcastNewTransaction } from '@/utils/customerDisplay'
+import { fetchSettings } from '@/services/api'
+import { broadcastShowQRIS, broadcastHideQRIS } from '@/utils/customerDisplay'
 
 interface PaymentModalProps {
   isOpen: boolean;
   grandTotal: number;
+  initialMethod?: 'CASH' | 'QRIS' | 'TRANSFER';
   onClose: () => void;
   onSubmitPayment: (params: {
     paymentMethod: string;
@@ -18,27 +21,42 @@ interface PaymentModalProps {
 export const PaymentModal: React.FC<PaymentModalProps> = ({
   isOpen,
   grandTotal,
+  initialMethod = 'CASH',
   onClose,
   onSubmitPayment,
 }) => {
-  const [method, setMethod] = useState<'CASH' | 'QRIS' | 'TRANSFER' | 'DEBIT'>('CASH')
+  const [method, setMethod] = useState<'CASH' | 'QRIS' | 'TRANSFER' | 'DEBIT'>(initialMethod)
   const [cashInput, setCashInput] = useState<string>('')
   const [customerName, setCustomerName] = useState<string>('')
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string>('')
   const cashInputRef = useRef<HTMLInputElement>(null)
 
+  const { data: settings = {} } = useQuery({
+    queryKey: ['system-settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+  })
+
+  const qrisImageData = (settings['qris_image_data'] || '').trim()
+  const qrisMerchantName = (settings['qris_merchant_name'] || settings['store_name'] || 'Baiturrahman Mart').trim()
+  const bankName = (settings['bank_name'] || '').trim()
+  const bankAccountNo = (settings['bank_account_no'] || '').trim()
+  const bankAccountName = (settings['bank_account_name'] || '').trim()
+
   useEffect(() => {
     if (isOpen) {
       setCashInput('')
       setCustomerName('')
       setErrorMsg('')
-      setMethod('CASH')
-      setTimeout(() => {
-        cashInputRef.current?.focus()
-      }, 50)
+      setMethod(initialMethod)
+      if (initialMethod === 'CASH') {
+        setTimeout(() => {
+          cashInputRef.current?.focus()
+        }, 50)
+      }
     }
-  }, [isOpen])
+  }, [isOpen, initialMethod])
 
   useEffect(() => {
     if (isOpen && method === 'CASH') {
@@ -61,16 +79,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const isCashSufficient = amountPaid >= grandTotal
 
   useEffect(() => {
-    if (isOpen && method === 'QRIS') {
-      const qrisUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=6&data=00020101021226670016ID.CO.QRIS.WWW01189360099800000123450215ID10243588921100303UMI51440014ID.LINKAJA.WWW02152002150000000005204541153033605405${grandTotal}5802ID5917BAITURRAHMAN%20MART6005DEPOK61051641562070703A016304`
-      broadcastShowQRIS(grandTotal, qrisUrl, 'Baiturrahman Mart')
+    if (isOpen && method === 'QRIS' && qrisImageData) {
+      broadcastShowQRIS(grandTotal, qrisImageData, qrisMerchantName)
     } else {
       broadcastHideQRIS()
     }
     return () => {
       broadcastHideQRIS()
     }
-  }, [isOpen, method, grandTotal])
+  }, [isOpen, method, grandTotal, qrisImageData, qrisMerchantName])
 
   if (!isOpen) return null
 
@@ -102,12 +119,6 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         amountPaid: method === 'CASH' ? amountPaid : grandTotal,
         changeAmount: method === 'CASH' ? changeAmount : 0,
         customerName: customerName.trim(),
-      })
-      broadcastNewTransaction({
-        grand_total: grandTotal,
-        payment: method,
-        amount_paid: method === 'CASH' ? amountPaid : grandTotal,
-        change: method === 'CASH' ? changeAmount : 0,
       })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal memproses transaksi kasir'
@@ -173,7 +184,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto max-h-[60vh] space-y-4">
+        <div className="p-6 overflow-y-auto no-scrollbar max-h-[60vh] space-y-4">
           {errorMsg && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-700 text-xs font-medium">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -267,24 +278,49 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
           {method === 'QRIS' && (
             <div className="flex flex-col items-center justify-center py-4 space-y-3">
-              <div className="p-3 bg-white border border-slate-300 rounded-2xl shadow-sm">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=00020101021226670016ID.CO.QRIS.WWW01189360099800000123450215ID10243588921100303UMI51440014ID.LINKAJA.WWW02152002150000000005204541153033605405${grandTotal}5802ID5917BAITURRAHMAN%20MART6005DEPOK61051641562070703A016304`}
-                  alt="QRIS Code"
-                  className="w-48 h-48 object-contain"
-                />
-              </div>
-              <p className="text-xs font-medium text-slate-500">
-                Arahkan kamera e-wallet / m-banking pembeli ke kode QR di atas atau Customer Display
-              </p>
+              {qrisImageData ? (
+                <>
+                  <div className="p-3 bg-white border border-slate-300 rounded-2xl shadow-sm">
+                    <img
+                      src={qrisImageData}
+                      alt="QRIS Merchant"
+                      className="w-52 h-52 object-contain"
+                    />
+                  </div>
+                  <p className="text-xs font-bold text-slate-700">{qrisMerchantName}</p>
+                  <p className="text-xs font-medium text-slate-500 text-center">
+                    Arahkan kamera e-wallet / m-banking pembeli ke kode QR di atas atau Customer Display (offline-ready)
+                  </p>
+                </>
+              ) : (
+                <div className="p-6 bg-amber-50 border border-amber-200 rounded-xl text-center space-y-1 max-w-sm">
+                  <QrCode className="w-8 h-8 text-amber-600 mx-auto" />
+                  <p className="text-xs font-bold text-amber-900">QRIS Merchant Belum Diupload</p>
+                  <p className="text-[11px] text-amber-700">
+                    Silakan unggah gambar QRIS toko di menu Admin → Pengaturan Sistem agar dapat digunakan secara offline.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
           {method === 'TRANSFER' && (
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
+            <div className="p-4 bg-slate-50 rounded-xl space-y-1.5 border border-slate-200">
               <label className="text-xs font-bold text-slate-700 block">Bank Rekening Toko</label>
-              <p className="text-sm font-semibold text-slate-800">Bank Syariah Indonesia (BSI) — 7123-456-789</p>
-              <p className="text-xs text-slate-500">a.n. DKM Masjid Jami' Baiturrahman</p>
+              {bankName || bankAccountNo ? (
+                <>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {bankName || 'Transfer Bank'} — {bankAccountNo || '-'}
+                  </p>
+                  {bankAccountName && (
+                    <p className="text-xs text-slate-500">a.n. {bankAccountName}</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-amber-700">
+                  Data rekening bank belum dikonfigurasi. Atur di Admin → Pengaturan Sistem.
+                </p>
+              )}
             </div>
           )}
 

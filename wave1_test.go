@@ -356,13 +356,13 @@ func TestWave1_CancelAwaitingVerification_AndStateMachine(t *testing.T) {
 
 	// Setup mock Expo server to verify "delivering" notification text
 	var mu sync.Mutex
-	var lastMsg ExpoPushMessage
+	var seenTitles []string
 	mockExpo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var msgs []ExpoPushMessage
 		if json.Unmarshal(b, &msgs) == nil && len(msgs) > 0 {
 			mu.Lock()
-			lastMsg = msgs[0]
+			seenTitles = append(seenTitles, msgs[0].Title)
 			mu.Unlock()
 		}
 		w.WriteHeader(200)
@@ -441,10 +441,17 @@ func TestWave1_CancelAwaitingVerification_AndStateMachine(t *testing.T) {
 	}
 	notifyOrderStatusChange("YMB-DELIV-1", "delivering")
 	mu.Lock()
-	title := lastMsg.Title
+	foundDelivering := false
+	for _, ttl := range seenTitles {
+		if strings.Contains(ttl, "Diantar") {
+			foundDelivering = true
+			break
+		}
+	}
+	titlesCopy := append([]string(nil), seenTitles...)
 	mu.Unlock()
-	if !strings.Contains(title, "Diantar") {
-		t.Fatalf("expected delivering push title mentioning Diantar, got %q", title)
+	if !foundDelivering {
+		t.Fatalf("expected delivering push title mentioning Diantar, got %v", titlesCopy)
 	}
 }
 

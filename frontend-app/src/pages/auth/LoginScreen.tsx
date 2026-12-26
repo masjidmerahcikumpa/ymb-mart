@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { loginUser } from '@/services/api'
-import { Lock, User, ArrowLeft, ShieldCheck, Loader2, Eye, EyeOff, AlertCircle } from 'lucide-react'
+import { loginUser, changePassword } from '@/services/api'
+import { Lock, User, ArrowLeft, ShieldCheck, Loader2, Eye, EyeOff, AlertCircle, KeyRound } from 'lucide-react'
 
 export const LoginScreen: React.FC = () => {
   const navigate = useNavigate()
@@ -15,9 +15,29 @@ export const LoginScreen: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  // Force PIN/Password change state when password_changed === 0
+  const [forceChangeUser, setForceChangeUser] = useState<{
+    username: string
+    role: 'admin' | 'cashier' | 'kasir'
+    oldPassword: string
+  } | null>(null)
+  const [newPin, setNewPin] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
+  const [isChangingPin, setIsChangingPin] = useState(false)
+
   // Check search params for redirect target or query
   const queryParams = new URLSearchParams(location.search)
   const redirectTarget = queryParams.get('redirect')
+
+  const goAfterLogin = (role: string) => {
+    if (redirectTarget) {
+      navigate(redirectTarget, { replace: true })
+    } else if (role === 'admin') {
+      navigate('/admin', { replace: true })
+    } else {
+      navigate('/kasir', { replace: true })
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -36,18 +56,55 @@ export const LoginScreen: React.FC = () => {
         role: res.role,
       })
 
-      if (redirectTarget) {
-        navigate(redirectTarget, { replace: true })
-      } else if (res.role === 'admin') {
-        navigate('/admin', { replace: true })
-      } else {
-        navigate('/kasir', { replace: true })
+      if (res.password_changed === 0) {
+        setForceChangeUser({
+          username: res.username,
+          role: res.role,
+          oldPassword: password.trim(),
+        })
+        return
       }
+
+      goAfterLogin(res.role)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Username atau password salah'
       setErrorMsg(msg)
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const handleForceChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!forceChangeUser) return
+    setErrorMsg('')
+    const isCashier = forceChangeUser.role !== 'admin'
+    if (isCashier && !/^\d{6}$/.test(newPin)) {
+      setErrorMsg('PIN baru kasir wajib tepat 6 angka (0-9)')
+      return
+    }
+    if (!isCashier && newPin.length < 6) {
+      setErrorMsg('Password baru minimal 6 karakter')
+      return
+    }
+    if (newPin !== confirmPin) {
+      setErrorMsg('Konfirmasi PIN/password baru tidak cocok')
+      return
+    }
+    setIsChangingPin(true)
+    try {
+      await changePassword({
+        username: forceChangeUser.username,
+        old_password: forceChangeUser.oldPassword,
+        new_password: newPin,
+      })
+      const role = forceChangeUser.role
+      setForceChangeUser(null)
+      goAfterLogin(role)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui PIN/password')
+    } finally {
+      setIsChangingPin(false)
     }
   }
 
@@ -60,25 +117,33 @@ export const LoginScreen: React.FC = () => {
 
       {/* Login Card */}
       <div className="w-full max-w-md bg-slate-900/80 border border-[#d4af37]/25 rounded-3xl p-8 sm:p-10 shadow-2xl backdrop-blur-2xl relative z-10">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors mb-6 group"
-        >
-          <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
-          <span>Kembali ke Portal Utama</span>
-        </Link>
+        {!forceChangeUser && (
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition-colors mb-6 group"
+          >
+            <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+            <span>Kembali ke Portal Utama</span>
+          </Link>
+        )}
 
         {/* Card Header */}
         <div className="text-center mb-8">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#8b1538] to-[#590e24] border border-[#d4af37]/40 text-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            🕌
+            {forceChangeUser ? <KeyRound className="w-7 h-7 text-[#d4af37]" /> : '🕌'}
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#8b1538]/25 border border-[#d4af37]/30 text-[10px] font-bold tracking-widest text-[#d4af37] uppercase mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Otentikasi RBAC Terpusat</span>
+            <span>{forceChangeUser ? 'Keamanan Akun Baru' : 'Otentikasi RBAC Terpusat'}</span>
           </div>
-          <h2 className="text-2xl font-black text-white tracking-tight">Login Petugas & Admin</h2>
-          <p className="text-xs text-slate-400 mt-1">Masukkan ID Akun & Password / PIN Toko</p>
+          <h2 className="text-2xl font-black text-white tracking-tight">
+            {forceChangeUser ? 'Wajib Ganti PIN / Password' : 'Login Petugas & Admin'}
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            {forceChangeUser
+              ? `Halo @${forceChangeUser.username}, silakan ganti PIN/password default sebelum masuk.`
+              : 'Masukkan ID Akun & Password / PIN Toko'}
+          </p>
         </div>
 
         {/* Error Alert */}
@@ -89,61 +154,108 @@ export const LoginScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5">Username / ID Login</label>
-            <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        {forceChangeUser ? (
+          <form onSubmit={handleForceChangeSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                {forceChangeUser.role !== 'admin' ? 'PIN Baru (6 digit angka)' : 'Password Baru (min. 6 karakter)'}
+              </label>
               <input
-                type="text"
+                type="password"
                 required
                 autoFocus
-                placeholder="Misal: admin / kasir1"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+                inputMode={forceChangeUser.role !== 'admin' ? 'numeric' : 'text'}
+                maxLength={forceChangeUser.role !== 'admin' ? 6 : undefined}
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value)}
+                placeholder={forceChangeUser.role !== 'admin' ? 'Contoh: 482910' : 'Minimal 6 karakter'}
+                className="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5">Password / PIN Kasir</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">Konfirmasi PIN / Password Baru</label>
               <input
-                type={showPassword ? 'text' : 'password'}
+                type="password"
                 required
-                placeholder="Masukkan kata sandi / 6 digit PIN"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+                inputMode={forceChangeUser.role !== 'admin' ? 'numeric' : 'text'}
+                maxLength={forceChangeUser.role !== 'admin' ? 6 : undefined}
+                value={confirmPin}
+                onChange={(e) => setConfirmPin(e.target.value)}
+                placeholder="Ulangi PIN / password baru"
+                className="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
             </div>
-          </div>
+            <button
+              type="submit"
+              disabled={isChangingPin}
+              className="w-full mt-2 py-3 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white rounded-xl text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isChangingPin ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan...</span>
+                </>
+              ) : (
+                <span>Simpan & Masuk ke Sistem</span>
+              )}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">Username / ID Login</label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder="Misal: admin / kasir1"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+                />
+              </div>
+            </div>
 
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full mt-2 py-3 bg-gradient-to-r from-[#8b1538] to-[#a31a43] hover:from-[#a31a43] hover:to-[#be2250] text-white rounded-xl text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Memverifikasi...</span>
-              </>
-            ) : (
-              <span>Masuk ke Sistem</span>
-            )}
-          </button>
-        </form>
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">Password / PIN Kasir</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  placeholder="Masukkan kata sandi / 6 digit PIN"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-10 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 focus:border-[#d4af37] rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full mt-2 py-3 bg-gradient-to-r from-[#8b1538] to-[#a31a43] hover:from-[#a31a43] hover:to-[#be2250] text-white rounded-xl text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memverifikasi...</span>
+                </>
+              ) : (
+                <span>Masuk ke Sistem</span>
+              )}
+            </button>
+          </form>
+        )}
 
         {/* Footer info */}
         <div className="mt-8 pt-5 border-t border-slate-800/80 text-center">

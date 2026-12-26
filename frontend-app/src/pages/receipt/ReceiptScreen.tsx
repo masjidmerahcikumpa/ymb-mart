@@ -1,12 +1,14 @@
 import React from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchReceiptDetail } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
 import { Printer, ArrowLeft, Store, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react'
 
 export const ReceiptScreen: React.FC = () => {
-  const { id } = useParams<{ id: string }>()
+  const { id: paramId } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
+  const id = paramId || searchParams.get('tx') || undefined
 
   const { data: receipt, isLoading, isError, error } = useQuery({
     queryKey: ['receipt-detail', id],

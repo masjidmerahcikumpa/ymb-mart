@@ -7,18 +7,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
 func launchUpdatedExecutable(exePath string) error {
 	exeDir := filepath.Dir(exePath)
-	// Use ping as a stdin-free 1s delay so the previous process releases port 8070 cleanly.
-	script := fmt.Sprintf(`ping 127.0.0.1 -n 2 > nul & start "Baiturrahman Mart POS" /D "%s" "%s"`, exeDir, exePath)
-	cmd := exec.Command("cmd.exe", "/c", script)
+	oldPath := exePath + ".old"
+	script := fmt.Sprintf(
+		`Start-Sleep -Milliseconds 1200; try { Start-Process -FilePath %s -WorkingDirectory %s -ErrorAction Stop | Out-Null } catch { if (Test-Path %s) { Move-Item -Force -Path %s -Destination %s; Start-Process -FilePath %s -WorkingDirectory %s | Out-Null } }`,
+		psQuote(exePath), psQuote(exeDir),
+		psQuote(oldPath), psQuote(oldPath), psQuote(exePath),
+		psQuote(exePath), psQuote(exeDir),
+	)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.Dir = exeDir
 	cmd.Env = append(os.Environ(), "NO_BROWSER=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000, // CREATE_NO_WINDOW for helper cmd
+		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000, // CREATE_NO_WINDOW
 	}
 	return cmd.Start()
 }

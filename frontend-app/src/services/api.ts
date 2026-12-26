@@ -915,3 +915,86 @@ export async function cancelOnlineOrder(
     }
   )
 }
+
+// === Price Override Approval ===
+export async function approvePriceOverride(payload: {
+  manager_username: string
+  manager_password: string
+  product_id: number
+  original_price: number
+  override_price: number
+  reason: string
+}): Promise<{
+  status: string
+  override_token: string
+  manager_username: string
+  manager_name: string
+  original_price: number
+  override_price: number
+  reason: string
+}> {
+  return request('/api/override/approve', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+// === Member Edit & Delete ===
+export async function updateMember(
+  id: number | string,
+  payload: { name: string; phone: string; email?: string; tier?: string }
+): Promise<{ status: string; message: string }> {
+  return request(`/api/members/${encodeURIComponent(String(id))}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteMember(id: number | string): Promise<{ status: string; message: string }> {
+  return request(`/api/members/${encodeURIComponent(String(id))}`, {
+    method: 'DELETE',
+  })
+}
+
+// === Admin Force-Close Shift ===
+export async function forceCloseShift(
+  shiftId: number,
+  closingCash?: number,
+  notes?: string
+): Promise<CloseShiftResponse> {
+  return request<CloseShiftResponse>(`/api/shifts/${shiftId}`, {
+    method: 'POST',
+    body: JSON.stringify({ closing_cash: closingCash, notes: notes || 'Ditutup paksa oleh Admin' }),
+  })
+}
+
+// === Server-Side CSV Exports (UTF-8 BOM) ===
+async function downloadAuthCSV(endpoint: string, filename: string): Promise<void> {
+  const token = getSessionToken()
+  const headers: Record<string, string> = {}
+  if (token) headers['Authorization'] = `Bearer ${token}`
+  const res = await fetch(`${API_BASE}${endpoint}`, { headers })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.message || err.error || 'Gagal mengunduh CSV')
+  }
+  const blob = await res.blob()
+  const url = window.URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  window.URL.revokeObjectURL(url)
+  document.body.removeChild(a)
+}
+
+export async function downloadShiftsCSV(): Promise<void> {
+  const stamp = new Date().toISOString().slice(0, 10)
+  return downloadAuthCSV('/api/reports/shifts/export-csv', `laporan_shift_${stamp}.csv`)
+}
+
+export async function downloadInventoryCSV(): Promise<void> {
+  const stamp = new Date().toISOString().slice(0, 10)
+  return downloadAuthCSV('/api/reports/inventory/export-csv', `laporan_inventaris_${stamp}.csv`)
+}

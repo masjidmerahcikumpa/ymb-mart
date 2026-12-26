@@ -1,17 +1,45 @@
 import React, { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { fetchShifts, fetchCashLogs } from '@/services/api'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fetchShifts, fetchCashLogs, forceCloseShift, downloadShiftsCSV } from '@/services/api'
 import type { Shift, CashLog } from '@/types/shift'
+import { showConfirmAlert, showErrorAlert, showSuccessAlert } from '@/utils/alert'
 import {
   Banknote,
   User,
   X,
   FileSpreadsheet,
+  Download,
+  PowerOff,
 } from 'lucide-react'
 
 export const ShiftReports: React.FC = () => {
+  const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState('')
   const [selectedShift, setSelectedShift] = useState<Shift | null>(null)
+
+  const forceCloseMutation = useMutation({
+    mutationFn: (shiftId: number) => forceCloseShift(shiftId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-shifts'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-shift-current'] })
+      setSelectedShift(null)
+      showSuccessAlert('Shift Ditutup', `Shift #${res.shift_id} berhasil ditutup paksa oleh Admin.`)
+    },
+    onError: (err: Error) => {
+      showErrorAlert('Gagal Tutup Shift', err.message)
+    },
+  })
+
+  const handleForceClose = async (s: Shift) => {
+    const ok = await showConfirmAlert({
+      title: `Tutup Paksa Shift #${s.id}?`,
+      text: `Shift milik ${s.cashier_name || s.cashier} akan ditutup dengan saldo kas sesuai ekspektasi sistem.`,
+      confirmButtonText: 'Ya, Tutup Paksa',
+      cancelButtonText: 'Batal',
+      icon: 'warning',
+    })
+    if (ok) forceCloseMutation.mutate(s.id)
+  }
 
   const { data: shifts = [], isLoading: shiftsLoading } = useQuery({
     queryKey: ['admin-shifts', statusFilter],
@@ -42,8 +70,17 @@ export const ShiftReports: React.FC = () => {
           </p>
         </div>
 
-        {/* Filter Buttons */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+        {/* Filter Buttons & CSV Export */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => downloadShiftsCSV().catch((err: Error) => showErrorAlert('Gagal Export', err.message))}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
           <button
             onClick={() => setStatusFilter('')}
             className={`px-3 py-1.5 rounded-md transition-colors ${
@@ -68,6 +105,7 @@ export const ShiftReports: React.FC = () => {
           >
             Selesai (Closed)
           </button>
+          </div>
         </div>
       </div>
 
@@ -315,7 +353,20 @@ export const ShiftReports: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center gap-2">
+              <div>
+                {selectedShift.status === 'open' && (
+                  <button
+                    type="button"
+                    onClick={() => handleForceClose(selectedShift)}
+                    disabled={forceCloseMutation.isPending}
+                    className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <PowerOff className="w-3.5 h-3.5" />
+                    <span>{forceCloseMutation.isPending ? 'Menutup...' : 'Tutup Paksa Shift'}</span>
+                  </button>
+                )}
+              </div>
               <button
                 onClick={() => setSelectedShift(null)}
                 className="px-4 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-semibold hover:bg-slate-700"

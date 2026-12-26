@@ -49,7 +49,7 @@ export const StockMonitoring: React.FC = () => {
     candidates: RestockCandidate[]
   }>({
     queryKey: ['ai-restock-candidates'],
-    queryFn: () => fetchRestockCandidates(10),
+    queryFn: () => fetchRestockCandidates(),
     refetchInterval: 60000,
   })
 
@@ -60,6 +60,7 @@ export const StockMonitoring: React.FC = () => {
       showSuccessAlert('Stok Diperbarui', `Stok berhasil disesuaikan! Stok baru: ${res.after ?? res.new_stock ?? '-'}`)
       queryClient.invalidateQueries({ queryKey: ['stock-report'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       queryClient.invalidateQueries({ queryKey: ['ai-restock-candidates'] })
       queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
       setIsAdjustModalOpen(false)

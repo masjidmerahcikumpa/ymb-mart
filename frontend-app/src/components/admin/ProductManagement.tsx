@@ -8,6 +8,7 @@ import {
   deleteProduct,
   adjustStock,
   fetchProductMovements,
+  downloadInventoryCSV,
 } from '@/services/api'
 import type { Product } from '@/types/product'
 import type { InventoryMovement } from '@/types/admin'
@@ -24,6 +25,7 @@ import {
   Check,
   TrendingUp,
   ImagePlus,
+  Download,
 } from 'lucide-react'
 
 export const ProductManagement: React.FC = () => {
@@ -74,6 +76,7 @@ export const ProductManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-products'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       setIsFormOpen(false)
       setEditingProduct(null)
       showSuccessAlert('Sukses', 'Data produk berhasil disimpan!')
@@ -88,6 +91,7 @@ export const ProductManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-products'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       showSuccessAlert('Sukses', 'Produk berhasil dihapus!')
     },
     onError: (err: Error) => {
@@ -100,6 +104,7 @@ export const ProductManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-products'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-products'] })
       queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
       setIsAdjustOpen(false)
       setAdjustTargetProduct(null)
@@ -316,14 +321,24 @@ export const ProductManagement: React.FC = () => {
           </button>
         </div>
 
-        {/* Add Product Button */}
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Produk Baru</span>
-        </button>
+        {/* Export CSV & Add Product Buttons */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => downloadInventoryCSV().catch((err: Error) => showErrorAlert('Gagal Export', err.message))}
+            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            onClick={openAddModal}
+            className="flex items-center gap-2 px-4 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Produk Baru</span>
+          </button>
+        </div>
       </div>
 
       {/* Product Table */}

@@ -7,6 +7,11 @@ export interface POSCartItem {
   discount: number;
   subtotal: number;
   notes?: string;
+  originalPrice?: number;
+  overridePrice?: number;
+  overrideToken?: string;
+  overrideReason?: string;
+  overrideManager?: string;
 }
 
 export interface CheckoutPayload {
@@ -16,11 +21,16 @@ export interface CheckoutPayload {
     qty: number;
     price: number;
     discount: number;
+    discount_type?: 'nominal' | 'percent' | 'line_nominal';
     subtotal: number;
     notes?: string;
+    override_price?: number;
+    override_token?: string;
+    override_reason?: string;
   }[];
   total: number;
   discount: number;
+  discount_type?: 'nominal' | 'percent';
   tax: number;
   infaq?: number;
   grand_total: number;

@@ -17,6 +17,7 @@ export interface Product {
   tax_rate?: number;
   active?: number;
   image_url?: string;
+  is_opname_locked?: boolean;
 }
 
 export interface Category {

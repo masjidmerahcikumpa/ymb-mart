@@ -45,8 +45,27 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminScreen />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin-dashboard"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminScreen />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/v2" element={<PortalScreen />} />
+          <Route path="/v2/*" element={<PortalScreen />} />
           <Route path="/customer" element={<CustomerScreen />} />
           <Route path="/presensi" element={<PresensiScreen />} />
+          <Route path="/receipt" element={<ReceiptScreen />} />
           <Route path="/receipt/:id" element={<ReceiptScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

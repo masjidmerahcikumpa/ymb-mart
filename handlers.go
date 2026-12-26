@@ -869,8 +869,8 @@ func handleAddProduct(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "SKU '" + p.SKU + "' sudah terdaftar di sistem"}, 400)
 		return
 	}
-	_, err = db.Exec("INSERT INTO products (sku,name,description,price,cost,category,stock,min_stock,unit,barcode,tax_rate,image_url,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
-		p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.TaxRate, p.ImageURL)
+	_, err = db.Exec("INSERT INTO products (sku,name,description,price,cost,category,stock,min_stock,unit,barcode,promo_price,promo_active,tax_rate,image_url,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
+		p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL)
 	if err != nil {
 		logError("handleAddProduct", err)
 		jsonResponse(w, map[string]string{"error": "Gagal tambah produk: " + err.Error()}, 500)
@@ -1421,13 +1421,92 @@ func handleGetMember(w http.ResponseWriter, r *http.Request) {
 	mid := parts[len(parts)-1]
 	var m Member
 	// Search by member_id OR name (LIKE)
-	err := db.QueryRow("SELECT id,member_id,name,phone,email,points,tier FROM members WHERE member_id=? OR name LIKE ?", mid, "%"+mid+"%").
+	err := db.QueryRow("SELECT id,member_id,name,phone,email,points,tier FROM members WHERE active=1 AND (member_id=? OR name LIKE ?)", mid, "%"+mid+"%").
 		Scan(&m.ID, &m.MemberID, &m.Name, &m.Phone, &m.Email, &m.Points, &m.Tier)
 	if err != nil {
 		jsonResponse(w, map[string]string{"error": "Member not found"}, 404)
 		return
 	}
 	jsonResponse(w, m, 200)
+}
+
+func handleUpdateMember(w http.ResponseWriter, r *http.Request) {
+	cleanPath := strings.Trim(r.URL.Path, "/")
+	parts := strings.Split(cleanPath, "/")
+	if len(parts) < 3 {
+		jsonResponse(w, map[string]string{"error": "Member ID invalid"}, 400)
+		return
+	}
+	target := strings.TrimSpace(parts[len(parts)-1])
+	var req struct {
+		Name  string `json:"name"`
+		Phone string `json:"phone"`
+		Email string `json:"email"`
+		Tier  string `json:"tier"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]string{"error": "Format request tidak valid"}, 400)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Phone = strings.TrimSpace(req.Phone)
+	req.Email = strings.TrimSpace(req.Email)
+	req.Tier = strings.ToLower(strings.TrimSpace(req.Tier))
+	if req.Name == "" || req.Phone == "" {
+		jsonResponse(w, map[string]string{"error": "Nama dan No. HP wajib diisi"}, 400)
+		return
+	}
+	if req.Tier == "" {
+		req.Tier = "basic"
+	}
+	var res sql.Result
+	var err error
+	if id, pErr := strconv.Atoi(target); pErr == nil && id > 0 {
+		res, err = db.Exec("UPDATE members SET name=?, phone=?, email=?, tier=?, sync_status='pending' WHERE id=? AND active=1", req.Name, req.Phone, req.Email, req.Tier, id)
+	} else {
+		res, err = db.Exec("UPDATE members SET name=?, phone=?, email=?, tier=?, sync_status='pending' WHERE member_id=? AND active=1", req.Name, req.Phone, req.Email, req.Tier, target)
+	}
+	if err != nil {
+		logError("handleUpdateMember", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui member"}, 500)
+		return
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		jsonResponse(w, map[string]string{"error": "Member tidak ditemukan"}, 404)
+		return
+	}
+	auditLog("member_update", "member", target, getSessionUsername(r), fmt.Sprintf("Updated member %s", req.Name))
+	go TriggerSync()
+	jsonResponse(w, map[string]string{"status": "ok", "message": "Data member berhasil diperbarui"}, 200)
+}
+
+func handleDeleteMember(w http.ResponseWriter, r *http.Request) {
+	cleanPath := strings.Trim(r.URL.Path, "/")
+	parts := strings.Split(cleanPath, "/")
+	if len(parts) < 3 {
+		jsonResponse(w, map[string]string{"error": "Member ID invalid"}, 400)
+		return
+	}
+	target := strings.TrimSpace(parts[len(parts)-1])
+	var res sql.Result
+	var err error
+	if id, pErr := strconv.Atoi(target); pErr == nil && id > 0 {
+		res, err = db.Exec("UPDATE members SET active=0, sync_status='pending' WHERE id=? AND active=1", id)
+	} else {
+		res, err = db.Exec("UPDATE members SET active=0, sync_status='pending' WHERE member_id=? AND active=1", target)
+	}
+	if err != nil {
+		logError("handleDeleteMember", err)
+		jsonResponse(w, map[string]string{"error": "Gagal menghapus member"}, 500)
+		return
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		jsonResponse(w, map[string]string{"error": "Member tidak ditemukan"}, 404)
+		return
+	}
+	auditLog("member_delete", "member", target, getSessionUsername(r), "Soft-deleted member")
+	go TriggerSync()
+	jsonResponse(w, map[string]string{"status": "ok", "message": "Member berhasil dihapus"}, 200)
 }
 
 // === Manager Approval: Price Override ===
@@ -1723,6 +1802,8 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 		if ci.DiscountType == "percent" {
 			// Round to nearest integer for Rupiah
 			itemDiscount = int(math.Round(float64(effectivePrice*ci.Qty) * ci.Discount / 100.0))
+		} else if ci.DiscountType == "line_nominal" {
+			itemDiscount = int(math.Round(ci.Discount))
 		} else {
 			itemDiscount = int(ci.Discount) * ci.Qty
 		}
@@ -1817,9 +1898,19 @@ func handleCheckout(w http.ResponseWriter, r *http.Request) {
 			txID, 0, "Infaq Kas Masjid", 1, infaq, 0, infaq, "Infaq Kas Masjid", 0, "", "")
 	}
 
-	// PPN / Tax disabled (No PPN)
+	// Dynamic PPN calculation from settings (0 by default = disabled)
+	netSubtotal := total - discount
+	if netSubtotal < 0 {
+		netSubtotal = 0
+	}
 	tax := 0
-	grandTotal := total - discount + infaq
+	var ppnRateStr string
+	if sqlTx.QueryRow("SELECT value FROM settings WHERE key='ppn_rate'").Scan(&ppnRateStr) == nil && strings.TrimSpace(ppnRateStr) != "" {
+		if ppnRate, pErr := strconv.ParseFloat(strings.TrimSpace(ppnRateStr), 64); pErr == nil && ppnRate > 0 {
+			tax = int(math.Round(float64(netSubtotal) * ppnRate / 100.0))
+		}
+	}
+	grandTotal := netSubtotal + tax + infaq
 	if grandTotal < 0 {
 		grandTotal = 0
 	}
@@ -3170,11 +3261,12 @@ func handleSalesTrend(w http.ResponseWriter, r *http.Request) {
 		trendMap[d] = &TrendPoint{Date: d, Sales: 0, TxCount: 0}
 	}
 
+	cutoffDate := now.AddDate(0, 0, -7).Format("2006-01-02")
 	rows, err := db.Query(`
 		SELECT DATE(created_at) as date, SUM(grand_total) as total, COUNT(*) as tx_count
-		FROM transactions WHERE status='completed' AND created_at >= date('now', 'localtime', '-8 days')
+		FROM transactions WHERE status='completed' AND created_at >= ?
 		GROUP BY DATE(created_at) ORDER BY date
-	`)
+	`, cutoffDate)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -3582,7 +3674,7 @@ func handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, v := range settings {
-		db.Exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", k, v)
+		db.Exec("INSERT INTO settings (key, value, sync_status) VALUES (?, ?, 'pending') ON CONFLICT(key) DO UPDATE SET value=excluded.value, sync_status='pending'", k, v)
 	}
 
 	if cloudDB != nil {
@@ -3590,8 +3682,9 @@ func handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			for k, v := range s {
-				// Don't push giant ad images blob if empty
-				cloudDB.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", k, v)
+				if _, err := cloudDB.ExecContext(ctx, "INSERT INTO settings (key, value, sync_status) VALUES (?, ?, 'synced') ON CONFLICT(key) DO UPDATE SET value=excluded.value, sync_status='synced'", k, v); err == nil {
+					db.Exec("UPDATE settings SET sync_status='synced' WHERE key=?", k)
+				}
 			}
 			fmt.Println("[Sync] Settings pushed immediately to Turso Cloud")
 		}(settings)
@@ -3632,13 +3725,14 @@ func handleRestockCandidates(w http.ResponseWriter, r *http.Request) {
 			hasExplicitThreshold = true
 		}
 	}
-	var aiThreshold string
-	db.QueryRow("SELECT value FROM settings WHERE key='ai_stock_threshold'").Scan(&aiThreshold)
-	if !hasExplicitThreshold && aiThreshold != "" {
-		t, _ := strconv.Atoi(aiThreshold)
-		if t > 0 {
+	if !hasExplicitThreshold {
+		var aiThreshold string
+		db.QueryRow("SELECT value FROM settings WHERE key='low_stock_threshold'").Scan(&aiThreshold)
+		if strings.TrimSpace(aiThreshold) == "" {
+			db.QueryRow("SELECT value FROM settings WHERE key='ai_stock_threshold'").Scan(&aiThreshold)
+		}
+		if t, err := strconv.Atoi(strings.TrimSpace(aiThreshold)); err == nil && t > 0 {
 			threshold = t
-			hasExplicitThreshold = true
 		}
 	}
 

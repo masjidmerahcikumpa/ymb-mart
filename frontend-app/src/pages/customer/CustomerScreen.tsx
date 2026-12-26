@@ -25,6 +25,8 @@ interface PromoCard {
   name: string
   price: number
   old_price?: number | null
+  original_price?: number | null
+  promo_tag?: string
 }
 
 export const CustomerScreen: React.FC = () => {
@@ -52,6 +54,11 @@ export const CustomerScreen: React.FC = () => {
   const [activeSlide, setActiveSlide] = useState<number>(0)
 
   const itemsListEndRef = useRef<HTMLDivElement>(null)
+  const grandTotalRef = useRef<number>(0)
+  const storeNameRef = useRef<string>(storeName)
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  grandTotalRef.current = grandTotal
+  storeNameRef.current = storeName
 
   // 1. Live 24H Clock
   useEffect(() => {
@@ -101,6 +108,9 @@ export const CustomerScreen: React.FC = () => {
         const data = await res.json()
         const name = typeof data?.active_cashier === 'string' ? data.active_cashier : ''
         if (name) setCashierName(name.toUpperCase())
+        if (data?.active && data?.state) {
+          handleIncomingMessage(data.state)
+        }
       } catch (e) {
         console.warn('Failed to load active cashier:', e)
       }
@@ -139,8 +149,9 @@ export const CustomerScreen: React.FC = () => {
     return () => clearInterval(timer)
   }, [slides.length])
 
-  // 5. Dual Communication: BroadcastChannel + WebSocket
+  // 5. Dual Communication: BroadcastChannel + WebSocket (single persistent connection, backoff + unmount guard)
   useEffect(() => {
+    let isMounted = true
     let channel: BroadcastChannel | null = null
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       channel = new BroadcastChannel('ymb_pos_channel')
@@ -150,15 +161,27 @@ export const CustomerScreen: React.FC = () => {
     }
 
     let ws: WebSocket | null = null
-    let reconnectTimeout: any = null
+    let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
+    let retryDelay = 1000
+
+    const scheduleReconnect = () => {
+      if (!isMounted) return
+      if (reconnectTimeout) clearTimeout(reconnectTimeout)
+      reconnectTimeout = setTimeout(connectWebSocket, retryDelay)
+      retryDelay = Math.min(retryDelay * 2, 16000)
+    }
 
     const connectWebSocket = () => {
+      if (!isMounted) return
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const host = window.location.host || 'localhost:8070'
       const wsUrl = `${protocol}//${host}/ws`
 
       try {
         ws = new WebSocket(wsUrl)
+        ws.onopen = () => {
+          retryDelay = 1000
+        }
         ws.onmessage = (e) => {
           try {
             const data = JSON.parse(e.data)
@@ -166,22 +189,39 @@ export const CustomerScreen: React.FC = () => {
           } catch {}
         }
         ws.onclose = () => {
-          reconnectTimeout = setTimeout(connectWebSocket, 3000)
+          ws = null
+          scheduleReconnect()
         }
-        ws.onerror = () => {}
+        ws.onerror = () => {
+          try {
+            ws?.close()
+          } catch {}
+        }
       } catch {
-        reconnectTimeout = setTimeout(connectWebSocket, 3000)
+        scheduleReconnect()
       }
     }
 
     connectWebSocket()
 
     return () => {
+      isMounted = false
       if (channel) channel.close()
-      if (ws) ws.close()
       if (reconnectTimeout) clearTimeout(reconnectTimeout)
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current)
+      if (ws) {
+        ws.onclose = null
+        ws.close()
+      }
     }
-  }, [grandTotal])
+  }, [])
+
+  const clearPendingReset = () => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }
 
   const handleIncomingMessage = (msg: { type: string; data?: any }) => {
     if (!msg) return
@@ -189,27 +229,29 @@ export const CustomerScreen: React.FC = () => {
 
     switch (type) {
       case 'cart_update':
+        clearPendingReset()
         setPaymentDone(null)
         setQrisData(null)
-        if (data.items) {
+        if (data?.items) {
           setItems(data.items)
         }
-        if (data.total !== undefined) {
+        if (data?.total !== undefined) {
           setGrandTotal(data.total)
         }
-        if (data.cashier) {
+        if (data?.cashier) {
           setCashierName(data.cashier.toUpperCase())
         }
-        if (data.member) {
+        if (data?.member) {
           setMemberName(data.member)
         }
         break
 
       case 'show_qris':
+        clearPendingReset()
         setQrisData({
-          total: data.total || grandTotal,
-          qr_url: data.qr_url || '/logo.png',
-          store_name: data.store_name || storeName,
+          total: data?.total ?? grandTotalRef.current,
+          qr_url: data?.qr_url || '/logo.png',
+          store_name: data?.store_name || storeNameRef.current,
         })
         break
 
@@ -218,25 +260,39 @@ export const CustomerScreen: React.FC = () => {
         break
 
       case 'new_transaction':
+        clearPendingReset()
         setQrisData(null)
-        setPaymentDone({
-          grand_total: data.grand_total || grandTotal,
-          payment: data.payment || 'CASH',
-          amount_paid: data.amount_paid,
-          change: data.change,
-        })
-        if (data.items) {
+        {
+          const finalTotal = data?.grand_total ?? grandTotalRef.current
+          setGrandTotal(finalTotal)
+          setPaymentDone({
+            grand_total: finalTotal,
+            payment: data?.payment || 'CASH',
+            amount_paid: data?.amount_paid,
+            change: data?.change,
+          })
+        }
+        if (data?.items) {
           setItems(data.items)
         }
-        if (data.cashier) {
+        if (data?.cashier) {
           setCashierName(data.cashier.toUpperCase())
         }
-        if (data.member) {
+        if (data?.member) {
           setMemberName(data.member)
         }
+        // Reset display to standby after 5s so customer can read total & change
+        resetTimerRef.current = setTimeout(() => {
+          setItems([])
+          setGrandTotal(0)
+          setPaymentDone(null)
+          setQrisData(null)
+          setMemberName('-')
+        }, 5000)
         break
 
       case 'reset_display':
+        clearPendingReset()
         setItems([])
         setGrandTotal(0)
         setPaymentDone(null)
@@ -318,14 +374,6 @@ export const CustomerScreen: React.FC = () => {
           animation-play-state: paused;
         }
 
-        .customer-scroll::-webkit-scrollbar {
-          width: 5px;
-        }
-        .customer-scroll::-webkit-scrollbar-thumb {
-          background: #cbd5e1;
-          border-radius: 3px;
-        }
-
         @media (max-width: 1100px) {
           .left { width: 52% !important; }
           .right { width: 48% !important; }
@@ -356,7 +404,7 @@ export const CustomerScreen: React.FC = () => {
             {slides.length > 0 && slides[activeSlide]?.type === 'card' && (
               <div className="w-full h-full flex flex-col items-center justify-center text-center p-10 bg-gradient-to-b from-white to-[#f8fafc] animate-[fadeIn_0.4s_ease-out]">
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fef2f2] border border-[#fecaca] text-[11.5px] font-extrabold tracking-[0.8px] uppercase text-[#d32f2f] mb-4">
-                  <span>⚡ PRODUK PROMO HARI INI</span>
+                  <span>{slides[activeSlide].data.promo_tag || '⚡ PRODUK PROMO HARI INI'}</span>
                 </div>
                 <div className="text-7xl mb-3 drop-shadow-sm">
                   {slides[activeSlide].data.emoji || '🎁'}
@@ -368,9 +416,9 @@ export const CustomerScreen: React.FC = () => {
                   <span className="text-3xl font-black text-[#d32f2f]">
                     Rp {Number(slides[activeSlide].data.price).toLocaleString('id-ID')}
                   </span>
-                  {slides[activeSlide].data.old_price && (
+                  {(slides[activeSlide].data.old_price ?? slides[activeSlide].data.original_price) && (
                     <span className="text-lg font-bold text-slate-400 line-through">
-                      Rp {Number(slides[activeSlide].data.old_price).toLocaleString('id-ID')}
+                      Rp {Number(slides[activeSlide].data.old_price ?? slides[activeSlide].data.original_price).toLocaleString('id-ID')}
                     </span>
                   )}
                 </div>
@@ -495,7 +543,7 @@ export const CustomerScreen: React.FC = () => {
         </div>
 
         {/* Items List (Scrollable & Enlarged) */}
-        <div className="flex-1 overflow-y-auto p-[8px_12px] bg-white customer-scroll">
+        <div className="flex-1 overflow-y-auto no-scrollbar p-[8px_12px] bg-white">
           {items.length === 0 ? (
             <div className="text-center p-[70px_20px] text-[#94a3b8]">
               <p className="text-[42px] mb-2.5 opacity-60">🛒</p>

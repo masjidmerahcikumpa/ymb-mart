@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchMembers, addMember, fetchMemberTransactions, type MemberTransaction } from '@/services/api'
+import { fetchMembers, addMember, updateMember, deleteMember, fetchMemberTransactions, type MemberTransaction } from '@/services/api'
 import type { Member } from '@/types/member'
 import { formatRupiah } from '@/utils/currency'
-import { showSuccessAlert, showErrorAlert } from '@/utils/alert'
+import { showSuccessAlert, showErrorAlert, showConfirmAlert } from '@/utils/alert'
 import {
   Users,
   Search,
@@ -15,14 +15,17 @@ import {
   Check,
   Receipt,
   ShoppingBag,
+  Edit2,
+  Trash2,
 } from 'lucide-react'
 
 export const MemberManagement: React.FC = () => {
   const queryClient = useQueryClient()
   const [searchTerm, setSearchTerm] = useState('')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [editingMember, setEditingMember] = useState<Member | null>(null)
   const [selectedMemberForTx, setSelectedMemberForTx] = useState<Member | null>(null)
-  const [formData, setFormData] = useState({ name: '', phone: '', email: '' })
+  const [formData, setFormData] = useState({ name: '', phone: '', email: '', tier: 'basic' })
 
   const { data: members = [], isLoading } = useQuery({
     queryKey: ['admin-members', searchTerm],
@@ -41,7 +44,7 @@ export const MemberManagement: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-members'] })
       queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
       setIsAddModalOpen(false)
-      setFormData({ name: '', phone: '', email: '' })
+      setFormData({ name: '', phone: '', email: '', tier: 'basic' })
       showSuccessAlert('Registrasi Berhasil', `Member baru berhasil didaftarkan dengan ID: ${data.member_id}`)
     },
     onError: (err: Error) => {
@@ -49,10 +52,72 @@ export const MemberManagement: React.FC = () => {
     },
   })
 
+  const updateMutation = useMutation({
+    mutationFn: (vars: { id: number | string; payload: { name: string; phone: string; email?: string; tier?: string } }) =>
+      updateMember(vars.id, vars.payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-members'] })
+      setEditingMember(null)
+      setIsAddModalOpen(false)
+      setFormData({ name: '', phone: '', email: '', tier: 'basic' })
+      showSuccessAlert('Sukses', 'Data member berhasil diperbarui!')
+    },
+    onError: (err: Error) => {
+      showErrorAlert('Gagal Update', err.message)
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number | string) => deleteMember(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-members'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+      showSuccessAlert('Sukses', 'Member berhasil dihapus!')
+    },
+    onError: (err: Error) => {
+      showErrorAlert('Gagal Hapus', err.message)
+    },
+  })
+
+  const openAddModal = () => {
+    setEditingMember(null)
+    setFormData({ name: '', phone: '', email: '', tier: 'basic' })
+    setIsAddModalOpen(true)
+  }
+
+  const openEditModal = (m: Member) => {
+    setEditingMember(m)
+    setFormData({ name: m.name, phone: m.phone || '', email: m.email || '', tier: m.tier || 'basic' })
+    setIsAddModalOpen(true)
+  }
+
+  const handleDeleteMember = async (m: Member) => {
+    const ok = await showConfirmAlert({
+      title: `Hapus Member ${m.name}?`,
+      text: `Akun member ${m.member_id} akan dinonaktifkan dari daftar.`,
+      confirmButtonText: 'Ya, Hapus',
+      cancelButtonText: 'Batal',
+      icon: 'warning',
+    })
+    if (ok) deleteMutation.mutate(m.id)
+  }
+
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault()
     if (!formData.name.trim() || !formData.phone.trim()) {
       showErrorAlert('Validasi Data', 'Nama dan No. HP wajib diisi')
+      return
+    }
+    if (editingMember) {
+      updateMutation.mutate({
+        id: editingMember.id,
+        payload: {
+          name: formData.name.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim(),
+          tier: formData.tier,
+        },
+      })
       return
     }
     addMutation.mutate({
@@ -77,7 +142,7 @@ export const MemberManagement: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openAddModal}
           className="flex items-center gap-2 px-4 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
         >
           <UserPlus className="w-4 h-4" />
@@ -167,14 +232,30 @@ export const MemberManagement: React.FC = () => {
                       {m.points || 0} Poin
                     </td>
                     <td className="py-3 px-3 text-right">
-                      <button
-                        onClick={() => setSelectedMemberForTx(m)}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        title="Lihat Riwayat Transaksi Belanja"
-                      >
-                        <Receipt className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Riwayat</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() => setSelectedMemberForTx(m)}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          title="Lihat Riwayat Transaksi Belanja"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Riwayat</span>
+                        </button>
+                        <button
+                          onClick={() => openEditModal(m)}
+                          className="p-1.5 bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-700 rounded-lg transition-colors cursor-pointer"
+                          title="Edit Member"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMember(m)}
+                          className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition-colors cursor-pointer"
+                          title="Hapus Member"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -190,11 +271,14 @@ export const MemberManagement: React.FC = () => {
           <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
             <div className="px-5 py-4 bg-[#8b1538] text-white flex justify-between items-center">
               <div>
-                <h3 className="font-bold text-sm">Registrasi Member Baru</h3>
+                <h3 className="font-bold text-sm">{editingMember ? `Edit Member ${editingMember.member_id}` : 'Registrasi Member Baru'}</h3>
                 <p className="text-xs text-white/80">Program Loyalitas Jemaah YMB Mart</p>
               </div>
               <button
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => {
+                  setIsAddModalOpen(false)
+                  setEditingMember(null)
+                }}
                 className="p-1 rounded-lg hover:bg-white/20 text-white transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -237,21 +321,48 @@ export const MemberManagement: React.FC = () => {
                 />
               </div>
 
+              {editingMember && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tier Member</label>
+                  <select
+                    value={formData.tier}
+                    onChange={(e) => setFormData({ ...formData, tier: e.target.value })}
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#8b1538]"
+                  >
+                    <option value="basic">Basic / Reguler</option>
+                    <option value="silver">Silver</option>
+                    <option value="gold">VIP Gold</option>
+                    <option value="platinum">Platinum</option>
+                  </select>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setIsAddModalOpen(false)
+                    setEditingMember(null)
+                  }}
                   className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={addMutation.isPending}
+                  disabled={addMutation.isPending || updateMutation.isPending}
                   className="px-5 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{addMutation.isPending ? 'Mendaftarkan...' : 'Daftarkan Member'}</span>
+                  <span>
+                    {editingMember
+                      ? updateMutation.isPending
+                        ? 'Menyimpan...'
+                        : 'Simpan Perubahan'
+                      : addMutation.isPending
+                      ? 'Mendaftarkan...'
+                      : 'Daftarkan Member'}
+                  </span>
                 </button>
               </div>
             </form>

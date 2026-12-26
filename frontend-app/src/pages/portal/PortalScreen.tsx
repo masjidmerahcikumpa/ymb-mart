@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { logoutUser } from '@/services/api'
+import { logoutUser, fetchSyncStatus, getSessionToken } from '@/services/api'
 import { showConfirmAlert } from '@/utils/alert'
 import {
   ShoppingCart,
@@ -21,6 +22,38 @@ import {
 export const PortalScreen: React.FC = () => {
   const { isAuthenticated, user, logout } = useAuthStore()
   const [currentTime, setCurrentTime] = useState<string>(new Date().toLocaleTimeString('id-ID'))
+
+  const { data: healthData } = useQuery<{ status?: string; db?: string; version?: string }>({
+    queryKey: ['portal-health'],
+    queryFn: async () => {
+      const r = await fetch('/health')
+      if (!r.ok) throw new Error('health failed')
+      return r.json()
+    },
+    refetchInterval: 30000,
+    retry: false,
+  })
+
+  const { data: syncStatus } = useQuery({
+    queryKey: ['portal-sync-status'],
+    queryFn: fetchSyncStatus,
+    refetchInterval: 30000,
+    retry: false,
+  })
+
+  const { data: activeShifts = [] } = useQuery<Array<{ id: number }>>({
+    queryKey: ['portal-active-shifts'],
+    queryFn: async () => {
+      const tok = getSessionToken()
+      const r = await fetch('/api/shifts/active', { headers: tok ? { Authorization: tok } : {} })
+      if (!r.ok) return []
+      const d = await r.json()
+      return Array.isArray(d) ? d : []
+    },
+    enabled: isAuthenticated,
+    refetchInterval: 30000,
+    retry: false,
+  })
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -225,18 +258,36 @@ export const PortalScreen: React.FC = () => {
         <div className="mt-10 bg-slate-900/40 border border-white/5 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex items-center gap-2 text-slate-400">
-              <Database className="w-4 h-4 text-emerald-400" />
-              <span>Database: <strong className="text-slate-200">Local SQLite (Offline-First)</strong></span>
+              <Database className={`w-4 h-4 ${healthData?.db === 'ok' ? 'text-emerald-400' : 'text-amber-400'}`} />
+              <span>
+                Database:{' '}
+                <strong className="text-slate-200">
+                  {healthData?.db === 'ok' ? `Online (v${healthData.version || '2.2'})` : 'Local SQLite'}
+                </strong>
+              </span>
             </div>
 
             <div className="flex items-center gap-2 text-slate-400">
-              <Cloud className="w-4 h-4 text-sky-400" />
-              <span>Cloud Sync: <strong className="text-slate-200">Turso Cloud Engine</strong></span>
+              <Cloud className={`w-4 h-4 ${syncStatus?.cloud_connected ? 'text-sky-400' : 'text-amber-400'}`} />
+              <span>
+                Cloud Sync:{' '}
+                <strong className="text-slate-200">
+                  {syncStatus?.cloud_connected
+                    ? `Turso Connected (${syncStatus.pending_count || 0} pending)`
+                    : 'Offline / Standby'}
+                </strong>
+              </span>
             </div>
 
             <div className="flex items-center gap-2 text-slate-400">
               <Sparkles className="w-4 h-4 text-[#d4af37]" />
-              <span>Dual-Screen: <strong className="text-slate-200">WebSocket & BroadcastChannel</strong></span>
+              <span>
+                {isAuthenticated ? (
+                  <>Shift Aktif: <strong className="text-slate-200">{activeShifts.length}</strong></>
+                ) : (
+                  <>Dual-Screen: <strong className="text-slate-200">WebSocket Ready</strong></>
+                )}
+              </span>
             </div>
           </div>
 

@@ -185,7 +185,7 @@ func GetSyncStatus() SyncStatus {
 
 	// Update pending count from local DB
 	if db != nil {
-		var txCount, shiftCount, cashCount, userCount, prodCount, opnCount, attCount, memCount, orderCount, addrCount int
+		var txCount, shiftCount, cashCount, userCount, prodCount, opnCount, attCount, memCount, orderCount, addrCount, setCount int
 		db.QueryRow("SELECT COUNT(*) FROM transactions WHERE sync_status = 'pending'").Scan(&txCount)
 		db.QueryRow("SELECT COUNT(*) FROM shifts WHERE sync_status = 'pending'").Scan(&shiftCount)
 		db.QueryRow("SELECT COUNT(*) FROM cash_log WHERE sync_status = 'pending'").Scan(&cashCount)
@@ -196,7 +196,8 @@ func GetSyncStatus() SyncStatus {
 		db.QueryRow("SELECT COUNT(*) FROM members WHERE sync_status = 'pending'").Scan(&memCount)
 		db.QueryRow("SELECT COUNT(*) FROM online_orders WHERE sync_status = 'pending'").Scan(&orderCount)
 		db.QueryRow("SELECT COUNT(*) FROM customer_addresses WHERE sync_status = 'pending'").Scan(&addrCount)
-		currentSyncStatus.PendingCount = txCount + shiftCount + cashCount + userCount + prodCount + opnCount + attCount + memCount + orderCount + addrCount
+		db.QueryRow("SELECT COUNT(*) FROM settings WHERE sync_status = 'pending'").Scan(&setCount)
+		currentSyncStatus.PendingCount = txCount + shiftCount + cashCount + userCount + prodCount + opnCount + attCount + memCount + orderCount + addrCount + setCount
 	}
 
 	// Dynamic countdown for next sync retry
@@ -297,14 +298,14 @@ func DoSync() error {
 	var syncErr error
 
 	// 2. PUSH Pending Local Products to Turso Cloud (New / Edited products)
-	prodPushErr := pushLocalProductsToCloud()
+	pushedProductIDs, prodPushErr := pushLocalProductsToCloud()
 	if prodPushErr != nil {
 		fmt.Printf("[Sync] Product push error: %v\n", prodPushErr)
 		syncErr = prodPushErr
 	}
 
-	// 3. PUSH Pending Local Transactions & Shifts to Turso Cloud
-	pushErr := pushLocalTransactionsToCloud()
+	// 3. PUSH Pending Local Transactions, Shifts, Settings, Members, Orders, etc. to Turso Cloud
+	pushErr := pushLocalTransactionsToCloud(pushedProductIDs)
 	if pushErr != nil {
 		fmt.Printf("[Sync] Push error: %v\n", pushErr)
 		if syncErr == nil {
@@ -338,14 +339,52 @@ func pullMasterDataFromCloud() error {
 		return nil
 	}
 
-	// A. Pull Settings (exclude massive ad_images blob to keep sync light & fast)
+	// Ensure cloudDB has Wave 3 columns/tables before pulling
+	cloudDB.Exec("ALTER TABLE settings ADD COLUMN sync_status TEXT DEFAULT 'synced'")
+	cloudDB.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE shifts ADD COLUMN cash_in INTEGER DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_price INTEGER DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_manager TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_reason TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN push_token TEXT DEFAULT ''")
+	cloudDB.Exec(`CREATE TABLE IF NOT EXISTS customer_push_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		customer_phone TEXT NOT NULL,
+		push_token TEXT NOT NULL,
+		device_name TEXT DEFAULT '',
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(customer_phone, push_token)
+	)`)
+
+	// A. Pull Settings (skip locally pending keys; lightweight check for ad_images)
 	sRows, err := cloudDB.Query("SELECT key, value FROM settings WHERE key != 'ad_images'")
 	if err == nil {
-		defer sRows.Close()
 		for sRows.Next() {
 			var k, v string
 			if err := sRows.Scan(&k, &v); err == nil {
-				db.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", k, v)
+				var localSync string
+				_ = db.QueryRow("SELECT COALESCE(sync_status,'synced') FROM settings WHERE key = ?", k).Scan(&localSync)
+				if localSync == "pending" {
+					continue
+				}
+				db.Exec("INSERT INTO settings (key, value, sync_status) VALUES (?, ?, 'synced') ON CONFLICT(key) DO UPDATE SET value=excluded.value, sync_status='synced'", k, v)
+			}
+		}
+		sRows.Close()
+	}
+	var cloudAdLen int
+	if err := cloudDB.QueryRow("SELECT LENGTH(value) FROM settings WHERE key = 'ad_images'").Scan(&cloudAdLen); err == nil && cloudAdLen > 0 {
+		var localAdSync string
+		var localAdLen int
+		_ = db.QueryRow("SELECT COALESCE(sync_status,'synced'), LENGTH(value) FROM settings WHERE key = 'ad_images'").Scan(&localAdSync, &localAdLen)
+		if localAdSync != "pending" && localAdLen != cloudAdLen {
+			var adVal string
+			if err := cloudDB.QueryRow("SELECT value FROM settings WHERE key = 'ad_images'").Scan(&adVal); err == nil && adVal != "" {
+				db.Exec("INSERT INTO settings (key, value, sync_status) VALUES ('ad_images', ?, 'synced') ON CONFLICT(key) DO UPDATE SET value=excluded.value, sync_status='synced'", adVal)
 			}
 		}
 	}
@@ -400,15 +439,14 @@ func pullMasterDataFromCloud() error {
 	hasPendingStockChanges := (pendingTx > 0) || (pendingInvMovements > 0) || 
 		(openOpnameSessions > 0) || (pendingOpnameSessions > 0) || (pendingOpnameItems > 0)
 
-	cloudDB.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
-	pRows, err := cloudDB.Query("SELECT id, sku, name, description, price, cost, category, stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') FROM products")
+	pRows, err := cloudDB.Query("SELECT id, sku, name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') FROM products")
 	if err == nil {
 		defer pRows.Close()
 		for pRows.Next() {
-			var id, price, cost, stock, minStock, promoPrice, promoActive, active int
+			var id, price, cost, stock, reservedStock, minStock, promoPrice, promoActive, active int
 			var sku, name, desc, cat, unit, barcode, imageURL string
 			var taxRate float64
-			if err := pRows.Scan(&id, &sku, &name, &desc, &price, &cost, &cat, &stock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL); err == nil {
+			if err := pRows.Scan(&id, &sku, &name, &desc, &price, &cost, &cat, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL); err == nil {
 				// Protect local pending changes from being overwritten
 				var localID int
 				var localSyncStatus string
@@ -428,9 +466,9 @@ func pullMasterDataFromCloud() error {
 
 				if localID == 0 {
 					// Not found locally, insert new product from cloud
-					db.Exec(`INSERT INTO products (id, sku, name, description, price, cost, category, stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url, sync_status) 
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-						id, sku, name, desc, price, cost, cat, stock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL)
+					db.Exec(`INSERT INTO products (id, sku, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url, sync_status) 
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+						id, sku, name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL)
 				} else {
 					// Check per-product opname protection (whether this specific item is in an active open opname session)
 					protectStock := hasPendingStockChanges
@@ -449,33 +487,35 @@ func pullMasterDataFromCloud() error {
 						db.Exec(`UPDATE products SET name=?, description=?, price=?, cost=?, category=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
 							name, desc, price, cost, cat, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
 					} else {
-						// Fully sync including stock
-						db.Exec(`UPDATE products SET name=?, description=?, price=?, cost=?, category=?, stock=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
-							name, desc, price, cost, cat, stock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
+						// Fully sync including stock & reserved_stock
+						db.Exec(`UPDATE products SET name=?, description=?, price=?, cost=?, category=?, stock=?, reserved_stock=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
+							name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
 					}
 				}
 			}
 		}
 	}
 
-	// E. Pull Members
-	mRows, err := cloudDB.Query("SELECT id, member_id, name, phone, email, points, tier, active FROM members")
+	// E. Pull Members (including pin_hash & created_at)
+	mRows, err := cloudDB.Query("SELECT id, member_id, name, phone, COALESCE(email,''), COALESCE(pin_hash,''), points, tier, active, COALESCE(created_at,'') FROM members")
 	if err == nil {
 		defer mRows.Close()
 		for mRows.Next() {
 			var id, points, active int
-			var memberID, name, phone, email, tier string
-			if err := mRows.Scan(&id, &memberID, &name, &phone, &email, &points, &tier, &active); err == nil {
+			var memberID, name, phone, email, pinHash, tier, createdAt string
+			if err := mRows.Scan(&id, &memberID, &name, &phone, &email, &pinHash, &points, &tier, &active, &createdAt); err == nil {
 				var localSync string
 				db.QueryRow("SELECT sync_status FROM members WHERE member_id = ?", memberID).Scan(&localSync)
 				if localSync == "pending" {
 					continue
 				}
-				db.Exec(`INSERT INTO members (id, member_id, name, phone, email, points, tier, active, sync_status)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+				db.Exec(`INSERT INTO members (id, member_id, name, phone, email, pin_hash, points, tier, active, created_at, sync_status)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
 					ON CONFLICT(member_id) DO UPDATE SET name=excluded.name, phone=excluded.phone,
-					email=excluded.email, points=excluded.points, tier=excluded.tier, active=excluded.active, sync_status='synced'`,
-					id, memberID, name, phone, email, points, tier, active)
+					email=excluded.email,
+					pin_hash=CASE WHEN excluded.pin_hash != '' THEN excluded.pin_hash ELSE members.pin_hash END,
+					points=excluded.points, tier=excluded.tier, active=excluded.active, sync_status='synced'`,
+					id, memberID, name, phone, email, pinHash, points, tier, active, createdAt)
 			}
 		}
 	}
@@ -555,20 +595,21 @@ func pullMasterDataFromCloud() error {
 
 	// I. Pull Online Orders from Cloud (Orders created/paid via mobile app)
 	ooRows, err := cloudDB.Query(`SELECT order_no, COALESCE(member_id, ''), customer_name, customer_phone, 
-		fulfillment_type, address_text, status, items_subtotal, delivery_fee, discount_amount, 
+		fulfillment_type, address_text, COALESCE(delivery_lat, 0), COALESCE(delivery_lng, 0), status, items_subtotal, delivery_fee, discount_amount, 
 		infaq_amount, total_amount, payment_method, COALESCE(payment_reference, ''), payment_status, 
 		COALESCE(shopper_notes, ''), driver_name, driver_phone, eta_minutes, 
-		COALESCE(expires_at, ''), created_at, updated_at 
+		COALESCE(expires_at, ''), COALESCE(push_token, ''), created_at, updated_at 
 		FROM online_orders ORDER BY id DESC LIMIT 100`)
 	if err == nil {
 		defer ooRows.Close()
 		for ooRows.Next() {
-			var ordNo, memID, cName, cPhone, fulfill, addr, st, payMethod, payRef, payStatus, sNotes, dName, dPhone, expAt, cAt, uAt string
+			var ordNo, memID, cName, cPhone, fulfill, addr, st, payMethod, payRef, payStatus, sNotes, dName, dPhone, expAt, pushTok, cAt, uAt string
+			var delivLat, delivLng float64
 			var itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
-			if err := ooRows.Scan(&ordNo, &memID, &cName, &cPhone, &fulfill, &addr, &st,
+			if err := ooRows.Scan(&ordNo, &memID, &cName, &cPhone, &fulfill, &addr, &delivLat, &delivLng, &st,
 				&itemsSubtotal, &deliveryFee, &discountAmount, &infaqAmount, &totalAmount,
 				&payMethod, &payRef, &payStatus, &sNotes, &dName, &dPhone, &etaMinutes,
-				&expAt, &cAt, &uAt); err == nil {
+				&expAt, &pushTok, &cAt, &uAt); err == nil {
 
 				var localID int
 				var localStatus, localSyncStatus string
@@ -578,14 +619,14 @@ func pullMasterDataFromCloud() error {
 					// New online order arrived from cloud!
 					res, iErr := db.Exec(`INSERT INTO online_orders (
 						order_no, member_id, customer_name, customer_phone, fulfillment_type, 
-						address_text, status, items_subtotal, delivery_fee, discount_amount, 
+						address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
 						infaq_amount, total_amount, payment_method, payment_reference, 
 						payment_status, shopper_notes, driver_name, driver_phone, eta_minutes, 
-						expires_at, created_at, updated_at, sync_status
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-						ordNo, memID, cName, cPhone, fulfill, addr, st, itemsSubtotal, deliveryFee, discountAmount,
+						expires_at, push_token, created_at, updated_at, sync_status
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+						ordNo, memID, cName, cPhone, fulfill, addr, delivLat, delivLng, st, itemsSubtotal, deliveryFee, discountAmount,
 						infaqAmount, totalAmount, payMethod, payRef, payStatus, sNotes, dName, dPhone, etaMinutes,
-						nullStr(expAt), cAt, uAt)
+						nullStr(expAt), pushTok, cAt, uAt)
 
 					if iErr == nil {
 						newOrderID, _ := res.LastInsertId()
@@ -621,9 +662,9 @@ func pullMasterDataFromCloud() error {
 					// Existing order: update local if local is not currently pending modifications
 					if localSyncStatus != "pending" && localStatus != st {
 						db.Exec(`UPDATE online_orders 
-							SET status = ?, payment_status = ?, driver_name = ?, driver_phone = ?, eta_minutes = ?, updated_at = ?, sync_status = 'synced' 
+							SET status = ?, payment_status = ?, driver_name = ?, driver_phone = ?, eta_minutes = ?, push_token = CASE WHEN ? != '' THEN ? ELSE push_token END, updated_at = ?, sync_status = 'synced' 
 							WHERE order_no = ?`,
-							st, payStatus, dName, dPhone, etaMinutes, uAt, ordNo)
+							st, payStatus, dName, dPhone, etaMinutes, pushTok, pushTok, uAt, ordNo)
 
 						wsBroadcast(WSMessage{
 							Type: "ONLINE_ORDER_UPDATED",
@@ -636,6 +677,21 @@ func pullMasterDataFromCloud() error {
 				}
 			}
 		}
+	}
+
+	// I2. Pull Customer Push Tokens from Cloud
+	ptRows, err := cloudDB.Query("SELECT customer_phone, push_token, COALESCE(device_name,''), COALESCE(updated_at,'') FROM customer_push_tokens")
+	if err == nil {
+		for ptRows.Next() {
+			var ph, tok, dev, upd string
+			if ptRows.Scan(&ph, &tok, &dev, &upd) == nil && tok != "" {
+				db.Exec(`INSERT INTO customer_push_tokens (customer_phone, push_token, device_name, updated_at)
+					VALUES (?, ?, ?, ?)
+					ON CONFLICT(customer_phone, push_token) DO UPDATE SET device_name=excluded.device_name, updated_at=excluded.updated_at`,
+					ph, tok, dev, upd)
+			}
+		}
+		ptRows.Close()
 	}
 
 	// J. Pull Customer Addresses from Cloud
@@ -669,7 +725,59 @@ func pullMasterDataFromCloud() error {
 		}
 	}
 
-	// K. Pull Transactions & Items from Cloud (Multi-PC 2-way sync)
+	// K. Pull Shifts BEFORE Transactions/CashLog so cloud->local shift_id mapping is exact
+	cloudToLocalShiftID := make(map[int]int)
+	shCloudRows, err := cloudDB.Query(`SELECT id, COALESCE(shift_name, ''), COALESCE(cashier, ''), COALESCE(opened_at, ''),
+		COALESCE(closed_at, ''), COALESCE(opening_cash, 0), COALESCE(closing_cash, 0), COALESCE(expected_cash, 0),
+		COALESCE(cash_sales, 0), COALESCE(cash_in, 0), COALESCE(cash_out, 0), COALESCE(cash_discrepancy, 0), COALESCE(total_sales, 0),
+		COALESCE(total_tx, 0), COALESCE(status, 'open')
+		FROM shifts ORDER BY id DESC LIMIT 200`)
+	if err == nil {
+		for shCloudRows.Next() {
+			var cloudSID int
+			var shName, cashier, opAt, clAt, status string
+			var opCash, clCash, expCash, csSales, csIn, csOut, csDisc, totSales, totTx int
+			if err := shCloudRows.Scan(&cloudSID, &shName, &cashier, &opAt, &clAt, &opCash, &clCash, &expCash,
+				&csSales, &csIn, &csOut, &csDisc, &totSales, &totTx, &status); err == nil {
+				normOpAt := normalizeSyncTimestamp(opAt)
+				normClAt := ""
+				if clAt != "" {
+					normClAt = normalizeSyncTimestamp(clAt)
+				}
+				var closedVal interface{} = nil
+				if normClAt != "" {
+					closedVal = normClAt
+				}
+
+				var localID int
+				var localSyncStatus string
+				checkErr := db.QueryRow(`SELECT id, sync_status FROM shifts
+					WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
+					cashier, normOpAt).Scan(&localID, &localSyncStatus)
+				if checkErr == sql.ErrNoRows {
+					res, iErr := db.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash,
+						expected_cash, cash_sales, cash_in, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+						shName, cashier, normOpAt, closedVal, opCash, clCash, expCash, csSales, csIn, csOut, csDisc, totSales, totTx, status)
+					if iErr == nil {
+						if lid, lErr := res.LastInsertId(); lErr == nil && lid > 0 {
+							cloudToLocalShiftID[cloudSID] = int(lid)
+						}
+					}
+				} else if checkErr == nil {
+					cloudToLocalShiftID[cloudSID] = localID
+					if localSyncStatus != "pending" {
+						db.Exec(`UPDATE shifts SET closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_in=?, cash_out=?,
+							cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
+							closedVal, clCash, expCash, csSales, csIn, csOut, csDisc, totSales, totTx, status, localID)
+					}
+				}
+			}
+		}
+		shCloudRows.Close()
+	}
+
+	// L. Pull Transactions & Items from Cloud (Multi-PC 2-way sync with shift_id remap & override audit fields)
 	txCloudRows, err := cloudDB.Query(`SELECT tx_id, shift_id, total, discount, tax, grand_total, payment, amount_paid,
 		change_amount, COALESCE(customer_name, ''), member_id, COALESCE(cashier, ''), COALESCE(notes, ''),
 		COALESCE(status, 'completed'), created_at
@@ -700,7 +808,11 @@ func pullMasterDataFromCloud() error {
 			if checkErr == sql.ErrNoRows {
 				var shVal interface{} = nil
 				if t.shiftID.Valid {
-					shVal = t.shiftID.Int64
+					if mapped, ok := cloudToLocalShiftID[int(t.shiftID.Int64)]; ok {
+						shVal = mapped
+					} else {
+						shVal = t.shiftID.Int64
+					}
 				}
 				var mVal interface{} = nil
 				if t.memberID.Valid && t.memberID.String != "" {
@@ -712,16 +824,17 @@ func pullMasterDataFromCloud() error {
 					t.txID, shVal, t.total, t.discount, t.tax, t.grandTotal, t.payment, t.amountPaid,
 					t.changeAmount, t.customerName, mVal, t.cashier, t.notes, t.status, normCreatedAt)
 				if insErr == nil {
-					itRows, itErr := cloudDB.Query(`SELECT COALESCE(product_id, 0), name, qty, price, COALESCE(discount, 0), subtotal, COALESCE(notes, '')
+					itRows, itErr := cloudDB.Query(`SELECT COALESCE(product_id, 0), name, qty, price, COALESCE(discount, 0), subtotal, COALESCE(notes, ''),
+						COALESCE(override_price, 0), COALESCE(override_manager, ''), COALESCE(override_reason, '')
 						FROM tx_items WHERE tx_id = ?`, t.txID)
 					if itErr == nil {
 						for itRows.Next() {
-							var pid, qty, price, disc, subtotal int
-							var name, itemNotes string
-							if itRows.Scan(&pid, &name, &qty, &price, &disc, &subtotal, &itemNotes) == nil {
-								db.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes)
-									VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-									t.txID, pid, name, qty, price, disc, subtotal, itemNotes)
+							var pid, qty, price, disc, subtotal, ovrPrice int
+							var name, itemNotes, ovrMgr, ovrReason string
+							if itRows.Scan(&pid, &name, &qty, &price, &disc, &subtotal, &itemNotes, &ovrPrice, &ovrMgr, &ovrReason) == nil {
+								db.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes, override_price, override_manager, override_reason)
+									VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+									t.txID, pid, name, qty, price, disc, subtotal, itemNotes, ovrPrice, ovrMgr, ovrReason)
 							}
 						}
 						itRows.Close()
@@ -733,66 +846,28 @@ func pullMasterDataFromCloud() error {
 		}
 	}
 
-	// L. Pull Shifts from Cloud (matched by natural key cashier + opened_at to prevent multi-PC ID collisions)
-	shCloudRows, err := cloudDB.Query(`SELECT COALESCE(shift_name, ''), COALESCE(cashier, ''), COALESCE(opened_at, ''),
-		COALESCE(closed_at, ''), COALESCE(opening_cash, 0), COALESCE(closing_cash, 0), COALESCE(expected_cash, 0),
-		COALESCE(cash_sales, 0), COALESCE(cash_out, 0), COALESCE(cash_discrepancy, 0), COALESCE(total_sales, 0),
-		COALESCE(total_tx, 0), COALESCE(status, 'open')
-		FROM shifts ORDER BY id DESC LIMIT 200`)
-	if err == nil {
-		defer shCloudRows.Close()
-		for shCloudRows.Next() {
-			var shName, cashier, opAt, clAt, status string
-			var opCash, clCash, expCash, csSales, csOut, csDisc, totSales, totTx int
-			if err := shCloudRows.Scan(&shName, &cashier, &opAt, &clAt, &opCash, &clCash, &expCash,
-				&csSales, &csOut, &csDisc, &totSales, &totTx, &status); err == nil {
-				normOpAt := normalizeSyncTimestamp(opAt)
-				normClAt := ""
-				if clAt != "" {
-					normClAt = normalizeSyncTimestamp(clAt)
-				}
-				var closedVal interface{} = nil
-				if normClAt != "" {
-					closedVal = normClAt
-				}
-
-				var localID int
-				var localSyncStatus string
-				checkErr := db.QueryRow(`SELECT id, sync_status FROM shifts
-					WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
-					cashier, normOpAt).Scan(&localID, &localSyncStatus)
-				if checkErr == sql.ErrNoRows {
-					db.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash,
-						expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-						shName, cashier, normOpAt, closedVal, opCash, clCash, expCash, csSales, csOut, csDisc, totSales, totTx, status)
-				} else if checkErr == nil && localSyncStatus != "pending" {
-					db.Exec(`UPDATE shifts SET closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_out=?,
-						cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
-						closedVal, clCash, expCash, csSales, csOut, csDisc, totSales, totTx, status, localID)
-				}
-			}
-		}
-	}
-
-	// M. Pull Cash Log from Cloud (matched by type + amount + description + created_at)
+	// M. Pull Cash Log from Cloud (matched by type + amount + description + created_at, with shift_id remap)
 	clCloudRows, err := cloudDB.Query(`SELECT COALESCE(shift_id, 0), COALESCE(type, ''), COALESCE(amount, 0),
 		COALESCE(description, ''), COALESCE(created_at, '')
 		FROM cash_log ORDER BY id DESC LIMIT 500`)
 	if err == nil {
 		defer clCloudRows.Close()
 		for clCloudRows.Next() {
-			var shiftID, amount int
+			var cloudSID, amount int
 			var logType, desc, createdAt string
-			if err := clCloudRows.Scan(&shiftID, &logType, &amount, &desc, &createdAt); err == nil {
+			if err := clCloudRows.Scan(&cloudSID, &logType, &amount, &desc, &createdAt); err == nil {
 				normCreatedAt := normalizeSyncTimestamp(createdAt)
 				var exists int
 				db.QueryRow(`SELECT COUNT(*) FROM cash_log WHERE type = ? AND amount = ? AND description = ? AND (created_at = ? OR created_at = ?)`,
 					logType, amount, desc, normCreatedAt, createdAt).Scan(&exists)
 				if exists == 0 {
+					localSID := cloudSID
+					if mapped, ok := cloudToLocalShiftID[cloudSID]; ok {
+						localSID = mapped
+					}
 					db.Exec(`INSERT INTO cash_log (shift_id, type, amount, description, created_at, sync_status)
 						VALUES (?, ?, ?, ?, ?, 'synced')`,
-						shiftID, logType, amount, desc, normCreatedAt)
+						localSID, logType, amount, desc, normCreatedAt)
 				}
 			}
 		}
@@ -815,7 +890,7 @@ func normalizeSyncTimestamp(ts string) string {
 }
 
 type pendingShift struct {
-	id, opCash, clCash, expCash, csSales, csOut, csDisc, totSales, totTx int
+	id, opCash, clCash, expCash, csSales, csIn, csOut, csDisc, totSales, totTx int
 	shName, cashier, opAt, clAt, status string
 }
 
@@ -825,8 +900,8 @@ type pendingCashLog struct {
 }
 
 type pendingTxItem struct {
-	pid, qty, price, disc, subtotal int
-	name, itemNotes string
+	pid, qty, price, disc, subtotal, overridePrice int
+	name, itemNotes, overrideManager, overrideReason string
 }
 
 type pendingTx struct {
@@ -842,30 +917,53 @@ type pendingInvMovement struct {
 	movType, refType, refID, source, reason, invUser, createdAt string
 }
 
-func pushLocalProductsToCloud() error {
+func resolveCloudShiftID(localShiftID int, shiftIDMap map[int]int) int {
+	if localShiftID <= 0 {
+		return localShiftID
+	}
+	if mapped, ok := shiftIDMap[localShiftID]; ok && mapped > 0 {
+		return mapped
+	}
+	if db != nil && cloudDB != nil {
+		var cashier, openedAt string
+		if err := db.QueryRow("SELECT cashier, opened_at FROM shifts WHERE id = ?", localShiftID).Scan(&cashier, &openedAt); err == nil {
+			normOpAt := normalizeSyncTimestamp(openedAt)
+			var cloudID int
+			if err := cloudDB.QueryRow(`SELECT id FROM shifts WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
+				cashier, normOpAt).Scan(&cloudID); err == nil && cloudID > 0 {
+				shiftIDMap[localShiftID] = cloudID
+				return cloudID
+			}
+		}
+	}
+	return localShiftID
+}
+
+func pushLocalProductsToCloud() (map[int]bool, error) {
+	pushedProductIDs := make(map[int]bool)
 	if cloudDB == nil || db == nil {
-		return nil
+		return pushedProductIDs, nil
 	}
 
 	cloudDB.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
 	var pendingProducts []Product
-	rows, err := db.Query(`SELECT id, sku, name, description, price, cost, category, stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') 
+	rows, err := db.Query(`SELECT id, sku, name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') 
 		FROM products WHERE sync_status = 'pending'`)
 	if err != nil {
-		return err
+		return pushedProductIDs, err
 	}
-	defer rows.Close()
-
 	for rows.Next() {
 		var p Product
-		if err := rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL); err == nil {
+		if err := rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL); err == nil {
 			pendingProducts = append(pendingProducts, p)
 		}
 	}
+	rows.Close()
 
 	for _, p := range pendingProducts {
-		_, cErr := cloudDB.Exec(`INSERT INTO products (sku, name, description, price, cost, category, stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		_, cErr := cloudDB.Exec(`INSERT INTO products (sku, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(sku) DO UPDATE SET
 				name=excluded.name,
 				description=excluded.description,
@@ -873,6 +971,7 @@ func pushLocalProductsToCloud() error {
 				cost=excluded.cost,
 				category=excluded.category,
 				stock=excluded.stock,
+				reserved_stock=excluded.reserved_stock,
 				min_stock=excluded.min_stock,
 				unit=excluded.unit,
 				barcode=excluded.barcode,
@@ -881,19 +980,34 @@ func pushLocalProductsToCloud() error {
 				tax_rate=excluded.tax_rate,
 				active=excluded.active,
 				image_url=excluded.image_url`,
-			p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.Active, p.ImageURL)
+			p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.ReservedStock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.Active, p.ImageURL)
 
 		if cErr == nil {
 			var cloudID int
 			if err := cloudDB.QueryRow("SELECT id FROM products WHERE sku = ?", p.SKU).Scan(&cloudID); err == nil && cloudID > 0 {
+				pushedProductIDs[cloudID] = true
 				if cloudID != p.ID {
-					db.Exec("UPDATE tx_items SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
-					db.Exec("UPDATE inventory_movements SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
-					db.Exec("UPDATE products SET id = ?, sync_status = 'synced' WHERE id = ?", cloudID, p.ID)
+					var conflict int
+					db.QueryRow("SELECT COUNT(*) FROM products WHERE id = ?", cloudID).Scan(&conflict)
+					if conflict == 0 {
+						db.Exec("PRAGMA foreign_keys = OFF")
+						if tx, txErr := db.Begin(); txErr == nil {
+							tx.Exec("UPDATE products SET id = ?, sync_status = 'synced' WHERE id = ?", cloudID, p.ID)
+							tx.Exec("UPDATE tx_items SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
+							tx.Exec("UPDATE inventory_movements SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
+							tx.Exec("UPDATE stock_opname_items SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
+							tx.Exec("UPDATE online_order_items SET product_id = ? WHERE product_id = ?", cloudID, p.ID)
+							_ = tx.Commit()
+						}
+						db.Exec("PRAGMA foreign_keys = ON")
+					} else {
+						db.Exec("UPDATE products SET sync_status = 'synced' WHERE id = ?", p.ID)
+					}
 				} else {
 					db.Exec("UPDATE products SET sync_status = 'synced' WHERE id = ?", p.ID)
 				}
 			} else {
+				pushedProductIDs[p.ID] = true
 				db.Exec("UPDATE products SET sync_status = 'synced' WHERE id = ?", p.ID)
 			}
 			fmt.Printf("[Sync] Product %s (%s) successfully pushed to Turso Cloud\n", p.Name, p.SKU)
@@ -901,12 +1015,50 @@ func pushLocalProductsToCloud() error {
 			fmt.Printf("[Sync] Error pushing product %s to cloud: %v\n", p.SKU, cErr)
 		}
 	}
-	return nil
+	return pushedProductIDs, nil
 }
 
-func pushLocalTransactionsToCloud() error {
+func pushLocalTransactionsToCloud(pushedProductIDsOpt ...map[int]bool) error {
 	if cloudDB == nil || db == nil {
 		return nil
+	}
+	var pushedProductIDs map[int]bool
+	if len(pushedProductIDsOpt) > 0 && pushedProductIDsOpt[0] != nil {
+		pushedProductIDs = pushedProductIDsOpt[0]
+	} else {
+		pushedProductIDs = make(map[int]bool)
+	}
+
+	// Ensure Wave 3 columns exist on cloudDB
+	cloudDB.Exec("ALTER TABLE settings ADD COLUMN sync_status TEXT DEFAULT 'synced'")
+	cloudDB.Exec("ALTER TABLE shifts ADD COLUMN cash_in INTEGER DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE members ADD COLUMN pin_hash TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE members ADD COLUMN sync_status TEXT DEFAULT 'pending'")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_price INTEGER DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_manager TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE tx_items ADD COLUMN override_reason TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lat REAL DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN delivery_lng REAL DEFAULT 0")
+	cloudDB.Exec("ALTER TABLE online_orders ADD COLUMN push_token TEXT DEFAULT ''")
+
+	// -1. Push Pending Settings (2-way sync without overwriting local edits)
+	type pendingSetting struct{ key, val string }
+	var pendingSettings []pendingSetting
+	setRows, sErr := db.Query("SELECT key, value FROM settings WHERE sync_status = 'pending'")
+	if sErr == nil {
+		for setRows.Next() {
+			var ps pendingSetting
+			if setRows.Scan(&ps.key, &ps.val) == nil {
+				pendingSettings = append(pendingSettings, ps)
+			}
+		}
+		setRows.Close()
+	}
+	for _, ps := range pendingSettings {
+		if _, cErr := cloudDB.Exec(`INSERT INTO settings (key, value, sync_status) VALUES (?, ?, 'synced')
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value, sync_status='synced'`, ps.key, ps.val); cErr == nil {
+			db.Exec("UPDATE settings SET sync_status = 'synced' WHERE key = ?", ps.key)
+		}
 	}
 
 	// 0. Fetch and Push Pending Users (passwords, PIN resets, status, new users)
@@ -939,12 +1091,12 @@ func pushLocalTransactionsToCloud() error {
 	// 1. Fetch Pending Shifts into memory
 	var shifts []pendingShift
 	shiftRows, err := db.Query(`SELECT id, shift_name, cashier, opened_at, COALESCE(closed_at,''), opening_cash, 
-		closing_cash, expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status 
+		closing_cash, expected_cash, cash_sales, COALESCE(cash_in,0), cash_out, cash_discrepancy, total_sales, total_tx, status 
 		FROM shifts WHERE sync_status = 'pending'`)
 	if err == nil {
 		for shiftRows.Next() {
 			var s pendingShift
-			if err := shiftRows.Scan(&s.id, &s.shName, &s.cashier, &s.opAt, &s.clAt, &s.opCash, &s.clCash, &s.expCash, &s.csSales, &s.csOut, &s.csDisc, &s.totSales, &s.totTx, &s.status); err == nil {
+			if err := shiftRows.Scan(&s.id, &s.shName, &s.cashier, &s.opAt, &s.clAt, &s.opCash, &s.clCash, &s.expCash, &s.csSales, &s.csIn, &s.csOut, &s.csDisc, &s.totSales, &s.totTx, &s.status); err == nil {
 				shifts = append(shifts, s)
 			}
 		}
@@ -952,6 +1104,7 @@ func pushLocalTransactionsToCloud() error {
 	}
 
 	// Push Shifts (match by normalized cashier + opened_at to avoid duplicates and multi-PC ID collision)
+	shiftIDMap := make(map[int]int)
 	for _, s := range shifts {
 		normOpAt := normalizeSyncTimestamp(s.opAt)
 		var closedAtVal interface{} = nil
@@ -963,15 +1116,24 @@ func pushLocalTransactionsToCloud() error {
 		if err := cloudDB.QueryRow(`SELECT id FROM shifts
 			WHERE cashier = ? AND REPLACE(REPLACE(opened_at, 'T', ' '), 'Z', '') = ?`,
 			s.cashier, normOpAt).Scan(&cloudShiftID); err == nil && cloudShiftID > 0 {
-			_, cErr = cloudDB.Exec(`UPDATE shifts SET shift_name=?, closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_out=?,
+			_, cErr = cloudDB.Exec(`UPDATE shifts SET shift_name=?, closed_at=?, closing_cash=?, expected_cash=?, cash_sales=?, cash_in=?, cash_out=?,
 				cash_discrepancy=?, total_sales=?, total_tx=?, status=?, sync_status='synced' WHERE id=?`,
-				s.shName, closedAtVal, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status, cloudShiftID)
+				s.shName, closedAtVal, s.clCash, s.expCash, s.csSales, s.csIn, s.csOut, s.csDisc, s.totSales, s.totTx, s.status, cloudShiftID)
 		} else {
-			_, cErr = cloudDB.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash, expected_cash, cash_sales, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-				s.shName, s.cashier, normOpAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
+			res, iErr := cloudDB.Exec(`INSERT INTO shifts (shift_name, cashier, opened_at, closed_at, opening_cash, closing_cash, expected_cash, cash_sales, cash_in, cash_out, cash_discrepancy, total_sales, total_tx, status, sync_status)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+				s.shName, s.cashier, normOpAt, closedAtVal, s.opCash, s.clCash, s.expCash, s.csSales, s.csIn, s.csOut, s.csDisc, s.totSales, s.totTx, s.status)
+			cErr = iErr
+			if iErr == nil {
+				if cid, lErr := res.LastInsertId(); lErr == nil && cid > 0 {
+					cloudShiftID = int(cid)
+				}
+			}
 		}
 		if cErr == nil {
+			if cloudShiftID > 0 {
+				shiftIDMap[s.id] = cloudShiftID
+			}
 			db.Exec("UPDATE shifts SET sync_status = 'synced' WHERE id = ?", s.id)
 		}
 	}
@@ -989,16 +1151,17 @@ func pushLocalTransactionsToCloud() error {
 		cashRows.Close()
 	}
 
-	// Push Cash Logs (deduplicated by type + amount + description + created_at)
+	// Push Cash Logs (deduplicated by type + amount + description + created_at; remapped cloud shift_id)
 	for _, c := range cashLogs {
 		var exists int
 		cloudDB.QueryRow("SELECT COUNT(*) FROM cash_log WHERE type = ? AND amount = ? AND description = ? AND created_at = ?",
 			c.logType, c.amount, c.desc, c.createdAt).Scan(&exists)
 		var cErr error
 		if exists == 0 {
+			cloudSID := resolveCloudShiftID(c.shiftID, shiftIDMap)
 			_, cErr = cloudDB.Exec(`INSERT INTO cash_log (shift_id, type, amount, description, created_at, sync_status)
 				VALUES (?, ?, ?, ?, ?, 'synced')`,
-				c.shiftID, c.logType, c.amount, c.desc, c.createdAt)
+				cloudSID, c.logType, c.amount, c.desc, c.createdAt)
 		}
 		if cErr == nil {
 			db.Exec("UPDATE cash_log SET sync_status = 'synced' WHERE id = ?", c.id)
@@ -1020,13 +1183,13 @@ func pushLocalTransactionsToCloud() error {
 		txRows.Close()
 	}
 
-	// Fetch items for each transaction
+	// Fetch items for each transaction (including override audit columns)
 	for i := range transactions {
-		itRows, itErr := db.Query("SELECT product_id, name, qty, price, discount, subtotal, notes FROM tx_items WHERE tx_id = ?", transactions[i].txID)
+		itRows, itErr := db.Query("SELECT product_id, name, qty, price, discount, subtotal, notes, COALESCE(override_price,0), COALESCE(override_manager,''), COALESCE(override_reason,'') FROM tx_items WHERE tx_id = ?", transactions[i].txID)
 		if itErr == nil {
 			for itRows.Next() {
 				var it pendingTxItem
-				if itRows.Scan(&it.pid, &it.name, &it.qty, &it.price, &it.disc, &it.subtotal, &it.itemNotes) == nil {
+				if itRows.Scan(&it.pid, &it.name, &it.qty, &it.price, &it.disc, &it.subtotal, &it.itemNotes, &it.overridePrice, &it.overrideManager, &it.overrideReason) == nil {
 					transactions[i].items = append(transactions[i].items, it)
 				}
 			}
@@ -1034,11 +1197,11 @@ func pushLocalTransactionsToCloud() error {
 		}
 	}
 
-	// Push Transactions & Items to Cloud
+	// Push Transactions & Items to Cloud (remap shift_id; skip stock deduction if product stock already pushed)
 	for _, t := range transactions {
 		var shVal interface{} = nil
 		if t.shiftID.Valid {
-			shVal = t.shiftID.Int64
+			shVal = resolveCloudShiftID(int(t.shiftID.Int64), shiftIDMap)
 		}
 		var mVal interface{} = nil
 		if t.memberID.Valid && t.memberID.String != "" {
@@ -1047,7 +1210,7 @@ func pushLocalTransactionsToCloud() error {
 
 		_, cErr := cloudDB.Exec(`INSERT INTO transactions (tx_id, shift_id, total, discount, tax, grand_total, payment, amount_paid, change_amount, customer_name, member_id, cashier, notes, status, created_at, sync_status)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
-			ON CONFLICT(tx_id) DO UPDATE SET status=excluded.status, sync_status='synced'`,
+			ON CONFLICT(tx_id) DO UPDATE SET status=excluded.status, notes=excluded.notes, sync_status='synced'`,
 			t.txID, shVal, t.total, t.discount, t.tax, t.grandTotal, t.payment, t.amountPaid, t.changeAmount, t.customerName, mVal, t.cashier, t.notes, t.status, t.createdAt)
 		if cErr != nil {
 			fmt.Printf("[Sync] Error inserting transaction %s to cloud: %v\n", t.txID, cErr)
@@ -1058,11 +1221,12 @@ func pushLocalTransactionsToCloud() error {
 		cloudDB.QueryRow("SELECT COUNT(*) FROM tx_items WHERE tx_id = ?", t.txID).Scan(&existingItems)
 		if existingItems == 0 {
 			for _, it := range t.items {
-				cloudDB.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-					t.txID, it.pid, it.name, it.qty, it.price, it.disc, it.subtotal, it.itemNotes)
+				cloudDB.Exec(`INSERT INTO tx_items (tx_id, product_id, name, qty, price, discount, subtotal, notes, override_price, override_manager, override_reason)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					t.txID, it.pid, it.name, it.qty, it.price, it.disc, it.subtotal, it.itemNotes, it.overridePrice, it.overrideManager, it.overrideReason)
 
-				if it.pid > 0 {
+				// Prevent double stock deduction when product stock was already pushed in this sync cycle
+				if it.pid > 0 && !pushedProductIDs[it.pid] {
 					cloudDB.Exec("UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?", it.qty, it.pid)
 				}
 			}
@@ -1144,40 +1308,39 @@ func pushLocalTransactionsToCloud() error {
 		}
 	}
 
-	// 6. Fetch and Push Pending Members into memory
+	// 6. Fetch and Push Pending Members into memory (using created_at & pin_hash)
 	type pendingMember struct {
 		id int
-		memberID, name, phone, email, tier string
+		memberID, name, phone, email, pinHash, tier string
 		points int
 		active int
-		joinedAt string
+		createdAt string
 	}
 	var pendingMembers []pendingMember
-	memRows, err := db.Query(`SELECT id, member_id, name, phone, email, points, tier, active, joined_at FROM members WHERE sync_status = 'pending'`)
+	memRows, err := db.Query(`SELECT id, member_id, name, phone, COALESCE(email,''), COALESCE(pin_hash,''), points, tier, active, COALESCE(created_at,'') FROM members WHERE sync_status = 'pending'`)
 	if err == nil {
 		for memRows.Next() {
 			var m pendingMember
-			if err := memRows.Scan(&m.id, &m.memberID, &m.name, &m.phone, &m.email, &m.points, &m.tier, &m.active, &m.joinedAt); err == nil {
+			if err := memRows.Scan(&m.id, &m.memberID, &m.name, &m.phone, &m.email, &m.pinHash, &m.points, &m.tier, &m.active, &m.createdAt); err == nil {
 				pendingMembers = append(pendingMembers, m)
 			}
 		}
 		memRows.Close()
 	}
 
-	cloudDB.Exec(`ALTER TABLE members ADD COLUMN sync_status TEXT DEFAULT 'pending'`)
-
 	for _, m := range pendingMembers {
-		_, cErr := cloudDB.Exec(`INSERT INTO members (member_id, name, phone, email, points, tier, active, joined_at, sync_status)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+		_, cErr := cloudDB.Exec(`INSERT INTO members (member_id, name, phone, email, pin_hash, points, tier, active, created_at, sync_status)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
 			ON CONFLICT(member_id) DO UPDATE SET
 				name=excluded.name,
 				phone=excluded.phone,
 				email=excluded.email,
+				pin_hash=CASE WHEN excluded.pin_hash != '' THEN excluded.pin_hash ELSE members.pin_hash END,
 				points=excluded.points,
 				tier=excluded.tier,
 				active=excluded.active,
 				sync_status='synced'`,
-			m.memberID, m.name, m.phone, m.email, m.points, m.tier, m.active, m.joinedAt)
+			m.memberID, m.name, m.phone, m.email, m.pinHash, m.points, m.tier, m.active, m.createdAt)
 		if cErr == nil {
 			db.Exec("UPDATE members SET sync_status = 'synced' WHERE id = ?", m.id)
 			fmt.Printf("[Sync] Member %s (%s) successfully pushed to Turso Cloud\n", m.name, m.memberID)
@@ -1292,40 +1455,43 @@ func pushLocalTransactionsToCloud() error {
 	}
 	type pendingOnlineOrder struct {
 		id, itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
-		orderNo, memberID, customerName, customerPhone, fulfillmentType, addressText, status, paymentMethod, paymentRef, paymentStatus, shopperNotes, driverName, driverPhone, expiresAt, createdAt, updatedAt string
+		deliveryLat, deliveryLng float64
+		orderNo, memberID, customerName, customerPhone, fulfillmentType, addressText, status, paymentMethod, paymentRef, paymentStatus, shopperNotes, driverName, driverPhone, expiresAt, pushToken, createdAt, updatedAt string
 		items []pendingOnlineOrderItem
 	}
 
 	var pendingOnlineOrders []pendingOnlineOrder
 	ooPushRows, err := db.Query(`SELECT id, order_no, COALESCE(member_id, ''), customer_name, customer_phone, 
-		fulfillment_type, address_text, status, items_subtotal, delivery_fee, discount_amount, 
+		fulfillment_type, address_text, COALESCE(delivery_lat, 0), COALESCE(delivery_lng, 0), status, items_subtotal, delivery_fee, discount_amount, 
 		infaq_amount, total_amount, payment_method, COALESCE(payment_reference, ''), payment_status, 
 		COALESCE(shopper_notes, ''), driver_name, driver_phone, eta_minutes, 
-		COALESCE(expires_at, ''), created_at, updated_at 
+		COALESCE(expires_at, ''), COALESCE(push_token, ''), created_at, updated_at 
 		FROM online_orders WHERE sync_status = 'pending'`)
 	if err == nil {
 		for ooPushRows.Next() {
 			var o pendingOnlineOrder
 			if err := ooPushRows.Scan(&o.id, &o.orderNo, &o.memberID, &o.customerName, &o.customerPhone, &o.fulfillmentType,
-				&o.addressText, &o.status, &o.itemsSubtotal, &o.deliveryFee, &o.discountAmount, &o.infaqAmount,
+				&o.addressText, &o.deliveryLat, &o.deliveryLng, &o.status, &o.itemsSubtotal, &o.deliveryFee, &o.discountAmount, &o.infaqAmount,
 				&o.totalAmount, &o.paymentMethod, &o.paymentRef, &o.paymentStatus, &o.shopperNotes,
-				&o.driverName, &o.driverPhone, &o.etaMinutes, &o.expiresAt, &o.createdAt, &o.updatedAt); err == nil {
-
-				// Fetch items for this order
-				itemRows, iErr := db.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", o.orderNo)
-				if iErr == nil {
-					for itemRows.Next() {
-						var it pendingOnlineOrderItem
-						if err := itemRows.Scan(&it.productID, &it.productName, &it.price, &it.qty, &it.subtotal, &it.shopperNote); err == nil {
-							o.items = append(o.items, it)
-						}
-					}
-					itemRows.Close()
-				}
+				&o.driverName, &o.driverPhone, &o.etaMinutes, &o.expiresAt, &o.pushToken, &o.createdAt, &o.updatedAt); err == nil {
 				pendingOnlineOrders = append(pendingOnlineOrders, o)
 			}
 		}
 		ooPushRows.Close()
+	}
+
+	// Fetch items after closing ooPushRows (avoids SQLite single-connection deadlock)
+	for idx := range pendingOnlineOrders {
+		itemRows, iErr := db.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", pendingOnlineOrders[idx].orderNo)
+		if iErr == nil {
+			for itemRows.Next() {
+				var it pendingOnlineOrderItem
+				if err := itemRows.Scan(&it.productID, &it.productName, &it.price, &it.qty, &it.subtotal, &it.shopperNote); err == nil {
+					pendingOnlineOrders[idx].items = append(pendingOnlineOrders[idx].items, it)
+				}
+			}
+			itemRows.Close()
+		}
 	}
 
 	cloudDB.Exec(`CREATE TABLE IF NOT EXISTS online_orders (
@@ -1336,6 +1502,8 @@ func pushLocalTransactionsToCloud() error {
 		customer_phone TEXT NOT NULL,
 		fulfillment_type TEXT DEFAULT 'delivery',
 		address_text TEXT DEFAULT '',
+		delivery_lat REAL DEFAULT 0,
+		delivery_lng REAL DEFAULT 0,
 		status TEXT DEFAULT 'pending_payment',
 		items_subtotal INTEGER NOT NULL,
 		delivery_fee INTEGER DEFAULT 0,
@@ -1350,6 +1518,7 @@ func pushLocalTransactionsToCloud() error {
 		driver_phone TEXT DEFAULT '+628123456789',
 		eta_minutes INTEGER DEFAULT 15,
 		expires_at TIMESTAMP,
+		push_token TEXT DEFAULT '',
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		sync_status TEXT DEFAULT 'pending'
@@ -1370,33 +1539,38 @@ func pushLocalTransactionsToCloud() error {
 	for _, o := range pendingOnlineOrders {
 		_, cErr := cloudDB.Exec(`INSERT INTO online_orders (
 			order_no, member_id, customer_name, customer_phone, fulfillment_type, 
-			address_text, status, items_subtotal, delivery_fee, discount_amount, 
+			address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
 			infaq_amount, total_amount, payment_method, payment_reference, 
 			payment_status, shopper_notes, driver_name, driver_phone, eta_minutes, 
-			expires_at, created_at, updated_at, sync_status
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+			expires_at, push_token, created_at, updated_at, sync_status
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
 		ON CONFLICT(order_no) DO UPDATE SET
 			status = excluded.status,
 			payment_status = excluded.payment_status,
+			delivery_lat = excluded.delivery_lat,
+			delivery_lng = excluded.delivery_lng,
+			push_token = CASE WHEN excluded.push_token != '' THEN excluded.push_token ELSE online_orders.push_token END,
 			driver_name = excluded.driver_name,
 			driver_phone = excluded.driver_phone,
 			eta_minutes = excluded.eta_minutes,
 			updated_at = excluded.updated_at,
 			sync_status = 'synced'`,
 			o.orderNo, o.memberID, o.customerName, o.customerPhone, o.fulfillmentType,
-			o.addressText, o.status, o.itemsSubtotal, o.deliveryFee, o.discountAmount,
+			o.addressText, o.deliveryLat, o.deliveryLng, o.status, o.itemsSubtotal, o.deliveryFee, o.discountAmount,
 			o.infaqAmount, o.totalAmount, o.paymentMethod, o.paymentRef,
 			o.paymentStatus, o.shopperNotes, o.driverName, o.driverPhone, o.etaMinutes,
-			nullStr(o.expiresAt), o.createdAt, o.updatedAt)
+			nullStr(o.expiresAt), o.pushToken, o.createdAt, o.updatedAt)
 
 		if cErr == nil {
-			var cloudOrderID int
+			var cloudOrderID, existingItems int
 			cloudDB.QueryRow("SELECT id FROM online_orders WHERE order_no = ?", o.orderNo).Scan(&cloudOrderID)
-
-			for _, it := range o.items {
-				cloudDB.Exec(`INSERT INTO online_order_items (order_id, order_no, product_id, product_name, price, qty, subtotal, shopper_note)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-					cloudOrderID, o.orderNo, it.productID, it.productName, it.price, it.qty, it.subtotal, it.shopperNote)
+			cloudDB.QueryRow("SELECT COUNT(*) FROM online_order_items WHERE order_no = ?", o.orderNo).Scan(&existingItems)
+			if existingItems == 0 {
+				for _, it := range o.items {
+					cloudDB.Exec(`INSERT INTO online_order_items (order_id, order_no, product_id, product_name, price, qty, subtotal, shopper_note)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+						cloudOrderID, o.orderNo, it.productID, it.productName, it.price, it.qty, it.subtotal, it.shopperNote)
+				}
 			}
 
 			db.Exec("UPDATE online_orders SET sync_status = 'synced' WHERE id = ?", o.id)
@@ -1404,6 +1578,34 @@ func pushLocalTransactionsToCloud() error {
 		} else {
 			fmt.Printf("[Sync] Error pushing online order %s to cloud: %v\n", o.orderNo, cErr)
 		}
+	}
+
+	// 9b. Push Customer Push Tokens to Turso Cloud
+	cloudDB.Exec(`CREATE TABLE IF NOT EXISTS customer_push_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		customer_phone TEXT NOT NULL,
+		push_token TEXT NOT NULL,
+		device_name TEXT DEFAULT '',
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(customer_phone, push_token)
+	)`)
+	type localPushTok struct{ phone, token, dev, upd string }
+	var localPushTokens []localPushTok
+	ptLocalRows, ptErr := db.Query("SELECT customer_phone, push_token, COALESCE(device_name,''), COALESCE(updated_at,'') FROM customer_push_tokens")
+	if ptErr == nil {
+		for ptLocalRows.Next() {
+			var pt localPushTok
+			if ptLocalRows.Scan(&pt.phone, &pt.token, &pt.dev, &pt.upd) == nil && pt.token != "" {
+				localPushTokens = append(localPushTokens, pt)
+			}
+		}
+		ptLocalRows.Close()
+	}
+	for _, pt := range localPushTokens {
+		cloudDB.Exec(`INSERT INTO customer_push_tokens (customer_phone, push_token, device_name, updated_at)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(customer_phone, push_token) DO UPDATE SET device_name=excluded.device_name, updated_at=excluded.updated_at`,
+			pt.phone, pt.token, pt.dev, pt.upd)
 	}
 
 	// 10. Fetch and Push Pending Customer Addresses to Turso Cloud

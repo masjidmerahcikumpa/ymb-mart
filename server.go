@@ -184,14 +184,20 @@ func setupRouter() *http.ServeMux {
 		}
 	})
 	mux.HandleFunc("/api/members/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
-			methodNotAllowed(w)
-			return
-		}
 		if strings.HasSuffix(r.URL.Path, "/transactions") {
-			requireAuthHandler(handleMemberTransactions)(w, r)
-		} else {
+			if r.Method == "GET" {
+				requireAuthHandler(handleMemberTransactions)(w, r)
+			} else {
+				methodNotAllowed(w)
+			}
+		} else if r.Method == "GET" {
 			requireAuthHandler(handleGetMember)(w, r)
+		} else if r.Method == "PUT" {
+			adminOnly(requireCSRF(handleUpdateMember))(w, r)
+		} else if r.Method == "DELETE" {
+			adminOnly(requireCSRF(handleDeleteMember))(w, r)
+		} else {
+			methodNotAllowed(w)
 		}
 	})
 	mux.HandleFunc("/api/checkout", requireMethod("POST", requireAuthHandler(requireCSRF(handleCheckout))))

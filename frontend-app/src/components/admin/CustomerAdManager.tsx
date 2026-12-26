@@ -27,6 +27,7 @@ export interface PromoCardItem {
   emoji?: string
   name: string
   price: number
+  old_price?: number
   original_price?: number
   promo_tag?: string
 }
@@ -126,24 +127,39 @@ export const CustomerAdManager: React.FC = () => {
     const files = e.target.files
     if (!files || files.length === 0) return
 
-    const newImgs: string[] = []
-    let loadedCount = 0
-
-    Array.from(files).forEach((file) => {
+    const validFiles = Array.from(files).filter((file) => {
       if (file.size > 2 * 1024 * 1024) {
         showToast(`File ${file.name} melebihi batas 2MB. Diabaikan.`, 'error')
-        return
+        return false
       }
+      return true
+    })
 
+    if (validFiles.length === 0) {
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+
+    const newImgs: string[] = []
+    let processedCount = 0
+    const finalizeIfDone = () => {
+      processedCount++
+      if (processedCount === validFiles.length && newImgs.length > 0) {
+        setAdImages((prev) => [...prev, ...newImgs])
+        showToast(`${newImgs.length} gambar berhasil ditambahkan ke carousel`)
+      }
+    }
+
+    validFiles.forEach((file) => {
       const reader = new FileReader()
       reader.onload = (ev) => {
         const result = ev.target?.result as string
         if (result) newImgs.push(result)
-        loadedCount++
-        if (loadedCount === files.length) {
-          setAdImages((prev) => [...prev, ...newImgs])
-          showToast(`${newImgs.length} gambar berhasil ditambahkan ke carousel`)
-        }
+        finalizeIfDone()
+      }
+      reader.onerror = () => {
+        showToast(`Gagal membaca file ${file.name}`, 'error')
+        finalizeIfDone()
       }
       reader.readAsDataURL(file)
     })
@@ -185,11 +201,13 @@ export const CustomerAdManager: React.FC = () => {
     e.preventDefault()
     if (!cardName.trim()) return
 
+    const origPrice = parseInt(cardOriginalPrice, 10) || undefined
     const item: PromoCardItem = {
       emoji: cardEmoji || '🎁',
       name: cardName.trim(),
       price: parseInt(cardPrice, 10) || 0,
-      original_price: parseInt(cardOriginalPrice, 10) || undefined,
+      old_price: origPrice,
+      original_price: origPrice,
       promo_tag: cardTag.trim() || undefined,
     }
 
