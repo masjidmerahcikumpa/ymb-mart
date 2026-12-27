@@ -49,9 +49,9 @@ export const CustomerAdManager: React.FC = () => {
   })
 
   // Form States
-  const [adTitle, setAdTitle] = useState('✨ Promo Pilihan Baiturrahman Mart')
+  const [adTitle, setAdTitle] = useState('✨ Promo Pilihan BMart')
   const [adDesc, setAdDesc] = useState('Belanja berkah & hemat setiap hari di Toko Masjid Baiturrahman')
-  const [adMarquee, setAdMarquee] = useState('🎉 Promo Spesial! Diskon menarik untuk semua produk berkah di Baiturrahman Mart! 🎉')
+  const [adMarquee, setAdMarquee] = useState('🎉 Promo Spesial! Diskon menarik untuk semua produk berkah di BMart! 🎉')
   const [adImages, setAdImages] = useState<string[]>([])
   const [adCards, setAdCards] = useState<PromoCardItem[]>([])
 
@@ -586,7 +586,7 @@ export const CustomerAdManager: React.FC = () => {
                   type="text"
                   value={adTitle}
                   onChange={(e) => setAdTitle(e.target.value)}
-                  placeholder="✨ Promo Pilihan Baiturrahman Mart"
+                  placeholder="✨ Promo Pilihan BMart"
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#8b1538]"
                 />
               </div>

@@ -88,7 +88,7 @@ export default function CartScreen() {
   const paymentMethod = 'qris' as const;
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [qrisImageData, setQrisImageData] = useState<string>('');
-  const [qrisMerchantName, setQrisMerchantName] = useState<string>('Baiturrahman Mart (ShopeePay QRIS)');
+  const [qrisMerchantName, setQrisMerchantName] = useState<string>('BMart (ShopeePay QRIS)');
 
   // Address store
   const selectedAddress = useAddressStore((state) => state.getSelectedAddress());
@@ -99,7 +99,7 @@ export default function CartScreen() {
     DEFAULT_STORE_DELIVERY_CONFIG
   );
   const [courierInfo, setCourierInfo] = useState<{ name: string; phone: string }>({
-    name: 'Kurir Baiturrahman Mart',
+    name: 'Kurir BMart',
     phone: '',
   });
   const [isDetectingGps, setIsDetectingGps] = useState(false);
@@ -114,11 +114,11 @@ export default function CartScreen() {
         maxDeliveryKm: cfg.maxDeliveryKm,
       });
       setCourierInfo({
-        name: cfg.courierName || 'Kurir Baiturrahman Mart',
+        name: cfg.courierName || 'Kurir BMart',
         phone: cfg.courierPhone || cfg.storePhone || '',
       });
       setQrisImageData(cfg.qrisImageData || '');
-      setQrisMerchantName(cfg.qrisMerchantName || 'Baiturrahman Mart (ShopeePay QRIS)');
+      setQrisMerchantName(cfg.qrisMerchantName || 'BMart (ShopeePay QRIS)');
     });
     return () => {
       mounted = false;
@@ -177,7 +177,7 @@ export default function CartScreen() {
         showAppAlert({
           type: 'warning',
           title: 'Di Luar Jangkauan Antar',
-          message: `Lokasi Anda berjarak ${formatDistanceKm(dist)} dari Baiturrahman Mart (maksimal ${storeConfig.maxDeliveryKm} km). Silakan pilih "Ambil di Toko".`,
+          message: `Lokasi Anda berjarak ${formatDistanceKm(dist)} dari BMart (maksimal ${storeConfig.maxDeliveryKm} km). Silakan pilih "Ambil di Toko".`,
         });
       }
     } catch (err: any) {
@@ -241,7 +241,7 @@ export default function CartScreen() {
         showAppAlert({
           type: 'error',
           title: 'Di Luar Jangkauan Antar',
-          message: `Alamat Anda berjarak ${formatDistanceKm(deliveryDistanceKm)} (maksimal ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart). Silakan pilih metode Ambil di Toko (Pickup).`,
+          message: `Alamat Anda berjarak ${formatDistanceKm(deliveryDistanceKm)} (maksimal ${storeConfig.maxDeliveryKm} km dari BMart). Silakan pilih metode Ambil di Toko (Pickup).`,
         });
         return;
       }
@@ -268,10 +268,10 @@ export default function CartScreen() {
     }
 
     const customerName =
-      (selectedAddress?.recipientName || authUser?.name || '').trim() || 'Pelanggan Baiturrahman';
+      (selectedAddress?.recipientName || authUser?.name || '').trim() || 'Pelanggan BMart';
     const addressText =
       fulfillment === 'pickup'
-        ? 'Ambil di Toko (Baiturrahman Mart)'
+        ? 'Ambil di Toko (BMart)'
         : `${selectedAddress?.label || 'Rumah'}: ${selectedAddress?.addressLine || ''}`;
 
     setIsSubmittingOrder(true);
@@ -372,7 +372,7 @@ export default function CartScreen() {
         recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
         address:
           fulfillment === 'pickup'
-            ? 'Ambil di Toko (Baiturrahman Mart)'
+            ? 'Ambil di Toko (BMart)'
             : selectedAddress?.addressLine || '',
         createdAt: `${timeStr} WIB`,
         dateStr,
@@ -422,7 +422,7 @@ export default function CartScreen() {
         recipientName: selectedAddress?.recipientName || authUser?.name || 'Pelanggan',
         address:
           fulfillment === 'pickup'
-            ? 'Ambil di Toko (Baiturrahman Mart)'
+            ? 'Ambil di Toko (BMart)'
             : selectedAddress?.addressLine || '',
         createdAt: `${timeStr} WIB`,
         dateStr,
@@ -487,7 +487,7 @@ export default function CartScreen() {
           </View>
           <Text style={styles.emptyTitle}>Keranjang Belanja Kosong</Text>
           <Text style={styles.emptySub}>
-            Pilih kebutuhan harian segar dan halal dari katalog Baiturrahman Mart.
+            Pilih kebutuhan harian segar dan halal dari katalog BMart.
           </Text>
           <TouchableOpacity
             style={styles.startShopBtn}

@@ -129,9 +129,17 @@ export const LoginScreen: React.FC = () => {
 
         {/* Card Header */}
         <div className="text-center mb-8">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#8b1538] to-[#590e24] border border-[#d4af37]/40 text-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            {forceChangeUser ? <KeyRound className="w-7 h-7 text-[#d4af37]" /> : '🕌'}
-          </div>
+          {forceChangeUser ? (
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#8b1538] to-[#590e24] border border-[#d4af37]/40 text-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <KeyRound className="w-7 h-7 text-[#d4af37]" />
+            </div>
+          ) : (
+            <img
+              src="/logo-bmart.png"
+              alt="BMart"
+              className="h-16 w-auto mx-auto mb-3 object-contain"
+            />
+          )}
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#8b1538]/25 border border-[#d4af37]/30 text-[10px] font-bold tracking-widest text-[#d4af37] uppercase mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{forceChangeUser ? 'Keamanan Akun Baru' : 'Otentikasi RBAC Terpusat'}</span>

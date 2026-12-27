@@ -96,7 +96,7 @@ function buildLeafletHtml(
         iconAnchor: [16, 16]
       });
       var storeMarker = L.marker([storeLat, storeLng], { icon: storeIcon }).addTo(map);
-      storeMarker.bindTooltip('Baiturrahman Mart', { direction: 'top', offset: [0, -14] });
+      storeMarker.bindTooltip('BMart', { direction: 'top', offset: [0, -14] });
 
       var userIcon = L.divIcon({
         className: '',
@@ -158,7 +158,7 @@ function buildLeafletHtml(
 
           if (state.stage === 'completed') {
             userMarker.bindTooltip(statusText, { permanent: true, direction: 'top', offset: [0, -16], className: 'stage-tip' }).openTooltip();
-            storeMarker.bindTooltip('Baiturrahman Mart', { direction: 'top', offset: [0, -14] });
+            storeMarker.bindTooltip('BMart', { direction: 'top', offset: [0, -14] });
           } else {
             userMarker.bindTooltip('Tujuan Antar', { direction: 'top', offset: [0, -14] });
             storeMarker.bindTooltip(statusText, { permanent: true, direction: 'top', offset: [0, -16], className: 'stage-tip' }).openTooltip();
@@ -231,7 +231,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = (props) => {
     height = 220,
     onSelectLocation,
     trackingStage = 'preparing',
-    driverName = 'Kurir Baiturrahman Mart',
+    driverName = 'Kurir BMart',
     distanceLabel = '',
   } = props;
 
@@ -312,7 +312,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = (props) => {
           ref: iframeRef,
           srcDoc: html,
           style: { width: '100%', height: '100%', border: 'none', borderRadius: 12 },
-          title: 'Peta Baiturrahman Mart',
+          title: 'Peta BMart',
         })}
       </View>
     );

@@ -55,6 +55,23 @@ func createSession(role string, username string) string {
 	return token
 }
 
+func parseSessionExpiry(expStr string) (time.Time, error) {
+	s := strings.TrimSpace(expStr)
+	layouts := []string{
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05-07:00",
+		"2006-01-02 15:04:05+07:00",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+	wib := time.FixedZone("WIB", 7*3600)
+	return time.ParseInLocation("2006-01-02 15:04:05", s, wib)
+}
+
 func validateSession(token string) (string, bool) {
 	token = strings.TrimPrefix(token, "Bearer ")
 	token = strings.TrimPrefix(token, "bearer ")
@@ -74,9 +91,9 @@ func validateSession(token string) (string, bool) {
 	// Fallback to database check for serverless lambdas
 	if db != nil {
 		var role, username, expStr string
-		err := db.QueryRow("SELECT role, username, expires_at FROM active_sessions WHERE token=?", token).Scan(&role, &username, &expStr)
+		err := db.QueryRow("SELECT role, username, CAST(expires_at AS TEXT) FROM active_sessions WHERE token=?", token).Scan(&role, &username, &expStr)
 		if err == nil {
-			exp, parseErr := time.Parse(time.RFC3339, expStr)
+			exp, parseErr := parseSessionExpiry(expStr)
 			if parseErr == nil && time.Now().Before(exp) {
 				sessionsMu.Lock()
 				sessions[token] = &session{
@@ -386,10 +403,10 @@ func initDB() {
 		} else {
 			db.SetMaxOpenConns(10)
 			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless HTTPS: %s)\n", httpTursoURL)
-			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v6 is already applied
+			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v8 is already applied
 			var migrated int
-			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 6").Scan(&migrated); qErr == nil && migrated > 0 {
-				fmt.Printf("[POS] Schema v6 already applied on Turso; skipping cold-start migrations\n")
+			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 8").Scan(&migrated); qErr == nil && migrated > 0 {
+				fmt.Printf("[POS] Schema v8 already applied on Turso; skipping cold-start migrations\n")
 				return
 			}
 			go func() {
@@ -615,7 +632,7 @@ func initDB() {
 		payment_reference TEXT DEFAULT '',
 		payment_status TEXT DEFAULT 'unpaid',
 		shopper_notes TEXT DEFAULT '',
-		driver_name TEXT DEFAULT 'Kurir Baiturrahman Mart',
+		driver_name TEXT DEFAULT 'Kurir BMart',
 		driver_phone TEXT DEFAULT '',
 		eta_minutes INTEGER DEFAULT 15,
 		expires_at TIMESTAMP,
@@ -712,7 +729,7 @@ func initDB() {
 	}
 
 	settings := map[string]string{
-		"store_name":   "Baiturrahman Mart",
+		"store_name":   "BMart",
 		"opening_cash": "500000",
 		"store_address": "Jl. Tole Iskandar No.KM. 3, Mekar Jaya, Kec. Sukmajaya, Kota Depok, Jawa Barat 16411",
 		"store_phone":  "081234567890",
@@ -730,8 +747,8 @@ func initDB() {
 		"store_lng":           "106.8415",
 		"max_delivery_km":     "2",
 		"qris_image_data":     "",
-		"qris_merchant_name":  "Baiturrahman Mart (ShopeePay QRIS)",
-		"courier_name":        "Kurir Baiturrahman Mart",
+		"qris_merchant_name":  "BMart (ShopeePay QRIS)",
+		"courier_name":        "Kurir BMart",
 		"courier_phone":       "",
 		"courier_vehicle":     "",
 	}
@@ -739,8 +756,13 @@ func initDB() {
 		db.Exec("INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)", k, v)
 	}
 	db.Exec("UPDATE settings SET value='https://ymb-mart.vercel.app' WHERE key='public_presensi_url' AND (value='' OR value LIKE '%localhost%' OR value LIKE '%127.0.0.1%')")
-	db.Exec("UPDATE settings SET value='Baiturrahman Mart' WHERE key='store_name' AND (value='YMB Mart' OR value='Masjid Jami'' Baiturrahman')")
-	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (6,'v2.3.0','wave3_sync_ddl_settings')")
+	db.Exec("UPDATE settings SET value='BMart', sync_status='pending' WHERE key='store_name' AND (value='YMB Mart' OR value LIKE '%Baiturrahman Mart%' OR value='Masjid Jami'' Baiturrahman')")
+	db.Exec("UPDATE settings SET value='BMart (ShopeePay QRIS)', sync_status='pending' WHERE key='qris_merchant_name' AND (value LIKE '%Baiturrahman Mart%' OR value LIKE '%YMB Mart%')")
+	db.Exec("UPDATE settings SET value='Kurir BMart', sync_status='pending' WHERE key='courier_name' AND (value LIKE '%Baiturrahman Mart%' OR value LIKE '%YMB Mart%')")
+	for _, sKey := range []string{"ad_title", "ad_marquee", "ad_desc", "receipt_footer"} {
+		db.Exec("UPDATE settings SET value=REPLACE(REPLACE(value, 'Baiturrahman Mart', 'BMart'), 'YMB Mart', 'BMart'), sync_status='pending' WHERE key=? AND (value LIKE '%Baiturrahman Mart%' OR value LIKE '%YMB Mart%')", sKey)
+	}
+	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (8,'v2.3.2','bmart_rebrand_full')")
 
 	// Start background Sync Engine ONLY AFTER all DDL migrations & seeds finish
 	if !isVercel && tursoURL != "" && tursoToken != "" {

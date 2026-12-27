@@ -143,7 +143,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
           <View style={styles.titleWrap}>
             <Text style={styles.toolbarTitle}>Price & Promo Checker</Text>
-            <Text style={styles.toolbarSub}>Baiturrahman Mart In-Store Scanner</Text>
+            <Text style={styles.toolbarSub}>BMart In-Store Scanner</Text>
           </View>
 
           <TouchableOpacity
@@ -321,7 +321,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 <AlertCircle size={24} color={Colors.light.danger} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.notFoundTitle}>Produk Tidak Ditemukan</Text>
-                  <Text style={styles.notFoundSub}>Barcode tidak terdaftar di sistem toko fisik Baiturrahman Mart.</Text>
+                  <Text style={styles.notFoundSub}>Barcode tidak terdaftar di sistem toko fisik BMart.</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setScanStatus('idle')}

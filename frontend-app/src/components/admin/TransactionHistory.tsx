@@ -354,7 +354,7 @@ export const TransactionHistory: React.FC = () => {
               <div id="printable-receipt" className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
                 <div className="text-center border-b border-dashed border-slate-300 pb-3">
                   <h3 className="font-black text-sm tracking-wide uppercase">
-                    {settings?.store_name || 'BAITURRAHMAN MART'}
+                    {settings?.store_name || 'BMART'}
                   </h3>
                   <p className="text-[11px] text-slate-500">Masjid Jami' Baiturrahman</p>
                   <p className="text-[10px] text-slate-400 mt-1">

@@ -176,7 +176,7 @@ export default function ProductDetailScreen() {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `${product.name} — ${formatRupiah(finalPrice)}/${product.unit} di Baiturrahman Mart! Belanja halal & amanah.`,
+        message: `${product.name} — ${formatRupiah(finalPrice)}/${product.unit} di BMart! Belanja halal & amanah.`,
         title: product.name,
       });
     } catch {
@@ -310,7 +310,7 @@ export default function ProductDetailScreen() {
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeader}>Deskripsi Produk</Text>
           <Text style={styles.descText}>
-            {product.description || 'Produk kualitas pilihan terbaik dari Baiturrahman Mart. Dijamin higienis, halal, dan amanah.'}
+            {product.description || 'Produk kualitas pilihan terbaik dari BMart. Dijamin higienis, halal, dan amanah.'}
           </Text>
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>Kode SKU</Text>

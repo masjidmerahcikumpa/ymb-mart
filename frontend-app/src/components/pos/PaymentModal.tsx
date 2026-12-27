@@ -39,7 +39,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   })
 
   const qrisImageData = (settings['qris_image_data'] || '').trim()
-  const qrisMerchantName = (settings['qris_merchant_name'] || settings['store_name'] || 'Baiturrahman Mart').trim()
+  const qrisMerchantName = (settings['qris_merchant_name'] || settings['store_name'] || 'BMart').trim()
   const bankName = (settings['bank_name'] || '').trim()
   const bankAccountNo = (settings['bank_account_no'] || '').trim()
   const bankAccountName = (settings['bank_account_name'] || '').trim()

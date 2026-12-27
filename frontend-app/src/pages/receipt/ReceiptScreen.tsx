@@ -70,7 +70,7 @@ export const ReceiptScreen: React.FC = () => {
                 <Store className="w-5 h-5" />
               </div>
               <h1 className="font-extrabold text-sm tracking-wider uppercase text-slate-900">
-                {receipt.store_name || 'BAITURRAHMAN MART'}
+                {receipt.store_name || 'BMART'}
               </h1>
               <p className="text-[11px] text-slate-500 leading-tight">
                 {receipt.address || 'Komplek Masjid Jami Baiturrahman'}

@@ -79,13 +79,28 @@ function hydrateTabSessionFromLocal() {
 
 export async function getCSRFToken(forceRefresh = false): Promise<string> {
   if (cachedCSRF && !forceRefresh) return cachedCSRF
+  const sessionToken = getSessionToken()
+  if (!sessionToken) return ''
   try {
-    const sessionToken = getSessionToken()
-    const headers: Record<string, string> = {}
-    if (sessionToken) {
-      headers['Authorization'] = sessionToken
+    const res = await fetch(`${API_BASE}/api/csrf-token`, {
+      headers: { Authorization: sessionToken },
+    })
+    if (res.status === 401) {
+      if (typeof window !== 'undefined') {
+        const path = window.location.pathname || ''
+        const isPublicPage =
+          path.startsWith('/login') ||
+          path.startsWith('/customer') ||
+          path.startsWith('/presensi') ||
+          path.startsWith('/receipt')
+        clearSession()
+        window.dispatchEvent(new Event('ymb:unauthorized'))
+        if (!isPublicPage) {
+          window.location.href = `/login?redirect=${encodeURIComponent(path)}`
+        }
+      }
+      return ''
     }
-    const res = await fetch(`${API_BASE}/api/csrf-token`, { headers })
     if (res.ok) {
       const data = await res.json()
       const val = data.csrf_token || data.token || ''
@@ -172,8 +187,13 @@ export async function request<T>(
     headers.set('Authorization', token)
   }
 
-  // Include CSRF token for mutating requests
-  if (['POST', 'PUT', 'DELETE'].includes(method)) {
+  // Include CSRF token for authenticated mutating requests (skip login/presensi)
+  if (
+    token &&
+    ['POST', 'PUT', 'DELETE'].includes(method) &&
+    !endpoint.startsWith('/api/login') &&
+    !endpoint.startsWith('/api/presensi')
+  ) {
     const csrf = await getCSRFToken(_retriedCSRF)
     if (csrf) {
       headers.set('X-CSRF-Token', csrf)

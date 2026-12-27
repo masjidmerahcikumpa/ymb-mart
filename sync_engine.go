@@ -594,6 +594,12 @@ func pullMasterDataFromCloud() error {
 	}
 
 	// I. Pull Online Orders from Cloud (Orders created/paid via mobile app)
+	type pulledOnlineOrder struct {
+		ordNo, memID, cName, cPhone, fulfill, addr, st, payMethod, payRef, payStatus, sNotes, dName, dPhone, expAt, pushTok, cAt, uAt string
+		delivLat, delivLng float64
+		itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
+	}
+	var pulledOrders []pulledOnlineOrder
 	ooRows, err := cloudDB.Query(`SELECT order_no, COALESCE(member_id, ''), customer_name, customer_phone, 
 		fulfillment_type, address_text, COALESCE(delivery_lat, 0), COALESCE(delivery_lng, 0), status, items_subtotal, delivery_fee, discount_amount, 
 		infaq_amount, total_amount, payment_method, COALESCE(payment_reference, ''), payment_status, 
@@ -601,80 +607,81 @@ func pullMasterDataFromCloud() error {
 		COALESCE(expires_at, ''), COALESCE(push_token, ''), created_at, updated_at 
 		FROM online_orders ORDER BY id DESC LIMIT 100`)
 	if err == nil {
-		defer ooRows.Close()
 		for ooRows.Next() {
-			var ordNo, memID, cName, cPhone, fulfill, addr, st, payMethod, payRef, payStatus, sNotes, dName, dPhone, expAt, pushTok, cAt, uAt string
-			var delivLat, delivLng float64
-			var itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
-			if err := ooRows.Scan(&ordNo, &memID, &cName, &cPhone, &fulfill, &addr, &delivLat, &delivLng, &st,
-				&itemsSubtotal, &deliveryFee, &discountAmount, &infaqAmount, &totalAmount,
-				&payMethod, &payRef, &payStatus, &sNotes, &dName, &dPhone, &etaMinutes,
-				&expAt, &pushTok, &cAt, &uAt); err == nil {
+			var o pulledOnlineOrder
+			if err := ooRows.Scan(&o.ordNo, &o.memID, &o.cName, &o.cPhone, &o.fulfill, &o.addr, &o.delivLat, &o.delivLng, &o.st,
+				&o.itemsSubtotal, &o.deliveryFee, &o.discountAmount, &o.infaqAmount, &o.totalAmount,
+				&o.payMethod, &o.payRef, &o.payStatus, &o.sNotes, &o.dName, &o.dPhone, &o.etaMinutes,
+				&o.expAt, &o.pushTok, &o.cAt, &o.uAt); err == nil {
+				pulledOrders = append(pulledOrders, o)
+			}
+		}
+		ooRows.Close()
+	}
 
-				var localID int
-				var localStatus, localSyncStatus string
-				checkErr := db.QueryRow("SELECT id, status, sync_status FROM online_orders WHERE order_no = ?", ordNo).Scan(&localID, &localStatus, &localSyncStatus)
+	for _, o := range pulledOrders {
+		var localID int
+		var localStatus, localSyncStatus string
+		checkErr := db.QueryRow("SELECT id, status, sync_status FROM online_orders WHERE order_no = ?", o.ordNo).Scan(&localID, &localStatus, &localSyncStatus)
 
-				if checkErr == sql.ErrNoRows {
-					// New online order arrived from cloud!
-					res, iErr := db.Exec(`INSERT INTO online_orders (
-						order_no, member_id, customer_name, customer_phone, fulfillment_type, 
-						address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
-						infaq_amount, total_amount, payment_method, payment_reference, 
-						payment_status, shopper_notes, driver_name, driver_phone, eta_minutes, 
-						expires_at, push_token, created_at, updated_at, sync_status
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-						ordNo, memID, cName, cPhone, fulfill, addr, delivLat, delivLng, st, itemsSubtotal, deliveryFee, discountAmount,
-						infaqAmount, totalAmount, payMethod, payRef, payStatus, sNotes, dName, dPhone, etaMinutes,
-						nullStr(expAt), pushTok, cAt, uAt)
+		if checkErr == sql.ErrNoRows {
+			// New online order arrived from cloud!
+			res, iErr := db.Exec(`INSERT INTO online_orders (
+				order_no, member_id, customer_name, customer_phone, fulfillment_type, 
+				address_text, delivery_lat, delivery_lng, status, items_subtotal, delivery_fee, discount_amount, 
+				infaq_amount, total_amount, payment_method, payment_reference, 
+				payment_status, shopper_notes, driver_name, driver_phone, eta_minutes, 
+				expires_at, push_token, created_at, updated_at, sync_status
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+				o.ordNo, o.memID, o.cName, o.cPhone, o.fulfill, o.addr, o.delivLat, o.delivLng, o.st, o.itemsSubtotal, o.deliveryFee, o.discountAmount,
+				o.infaqAmount, o.totalAmount, o.payMethod, o.payRef, o.payStatus, o.sNotes, o.dName, o.dPhone, o.etaMinutes,
+				nullStr(o.expAt), o.pushTok, o.cAt, o.uAt)
 
-					if iErr == nil {
-						newOrderID, _ := res.LastInsertId()
-						// Pull items for this order from cloud
-						itemRows, itemErr := cloudDB.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", ordNo)
-						if itemErr == nil {
-							for itemRows.Next() {
-								var pid, price, qty, subtotal int
-								var pName, sNote string
-								if err := itemRows.Scan(&pid, &pName, &price, &qty, &subtotal, &sNote); err == nil {
-									db.Exec(`INSERT INTO online_order_items (order_id, order_no, product_id, product_name, price, qty, subtotal, shopper_note)
-										VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-										newOrderID, ordNo, pid, pName, price, qty, subtotal, sNote)
-								}
-							}
-							itemRows.Close()
-						}
-
-						// Broadcast new incoming online order to store cashier immediately!
-						if st == "paid" || st == "processing" || st == "awaiting_verification" || st == "pending_payment" {
-							wsBroadcast(WSMessage{
-								Type: "ONLINE_ORDER_PAID",
-								Data: map[string]interface{}{
-									"order_no":      ordNo,
-									"customer_name": cName,
-									"total_amount":  totalAmount,
-									"status":        st,
-								},
-							})
+			if iErr == nil {
+				newOrderID, _ := res.LastInsertId()
+				// Pull items for this order from cloud
+				itemRows, itemErr := cloudDB.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", o.ordNo)
+				if itemErr == nil {
+					for itemRows.Next() {
+						var pid, price, qty, subtotal int
+						var pName, sNote string
+						if err := itemRows.Scan(&pid, &pName, &price, &qty, &subtotal, &sNote); err == nil {
+							db.Exec(`INSERT INTO online_order_items (order_id, order_no, product_id, product_name, price, qty, subtotal, shopper_note)
+								VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+								newOrderID, o.ordNo, pid, pName, price, qty, subtotal, sNote)
 						}
 					}
-				} else {
-					// Existing order: update local if local is not currently pending modifications
-					if localSyncStatus != "pending" && localStatus != st {
-						db.Exec(`UPDATE online_orders 
-							SET status = ?, payment_status = ?, driver_name = ?, driver_phone = ?, eta_minutes = ?, push_token = CASE WHEN ? != '' THEN ? ELSE push_token END, updated_at = ?, sync_status = 'synced' 
-							WHERE order_no = ?`,
-							st, payStatus, dName, dPhone, etaMinutes, pushTok, pushTok, uAt, ordNo)
-
-						wsBroadcast(WSMessage{
-							Type: "ONLINE_ORDER_UPDATED",
-							Data: map[string]interface{}{
-								"order_no": ordNo,
-								"status":   st,
-							},
-						})
-					}
+					itemRows.Close()
 				}
+
+				// Broadcast new incoming online order to store cashier immediately!
+				if o.st == "paid" || o.st == "processing" || o.st == "awaiting_verification" || o.st == "pending_payment" {
+					wsBroadcast(WSMessage{
+						Type: "ONLINE_ORDER_PAID",
+						Data: map[string]interface{}{
+							"order_no":      o.ordNo,
+							"customer_name": o.cName,
+							"total_amount":  o.totalAmount,
+							"status":        o.st,
+						},
+					})
+				}
+			}
+		} else {
+			// Existing order: update local if local is not currently pending modifications
+			if localSyncStatus != "pending" && localStatus != o.st {
+				db.Exec(`UPDATE online_orders 
+					SET status = ?, payment_status = ?, driver_name = ?, driver_phone = ?, eta_minutes = ?, push_token = CASE WHEN ? != '' THEN ? ELSE push_token END, updated_at = ?, sync_status = 'synced' 
+					WHERE order_no = ?`,
+					o.st, o.payStatus, o.dName, o.dPhone, o.etaMinutes, o.pushTok, o.pushTok, o.uAt, o.ordNo)
+
+				wsBroadcast(WSMessage{
+					Type: "ONLINE_ORDER_UPDATED",
+					Data: map[string]interface{}{
+						"order_no": o.ordNo,
+						"status":   o.st,
+					},
+				})
 			}
 		}
 	}

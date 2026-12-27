@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Baiturrahman Mart",
+    "name": "BMart",
     "slug": "ymb-mart",
     "version": "1.1.0",
     "orientation": "portrait",
@@ -13,7 +13,7 @@
     "android": {
       "package": "com.masjidmerah.ymbmart",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#540609",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -37,15 +37,15 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Baiturrahman Mart membutuhkan akses lokasi GPS untuk memastikan alamat pengantaran berada dalam radius maksimal 2 km dari toko."
+          "locationWhenInUsePermission": "BMart membutuhkan akses lokasi GPS untuk memastikan alamat pengantaran berada dalam radius maksimal 2 km dari toko."
         }
       ],
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#670024",
+          "backgroundColor": "#540609",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 220
         }
       ]
     ],

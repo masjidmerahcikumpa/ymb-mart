@@ -5,6 +5,7 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
+  Image,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
@@ -91,7 +92,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
         setErrorMsg(res.error || 'Gagal masuk. Periksa kembali nomor HP dan PIN.');
         return;
       }
-      setSuccessMsg(res.message || 'Selamat datang kembali di Baiturrahman Mart!');
+      setSuccessMsg(res.message || 'Selamat datang kembali di BMart!');
       setMode('success');
       setTimeout(() => {
         onSuccess?.();
@@ -152,11 +153,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
           {/* Top Header */}
           <View style={styles.header}>
             <View style={styles.logoRow}>
-              <View style={styles.mosqueBadge}>
-                <Text style={{ fontSize: 20 }}>🕌</Text>
-              </View>
+              <Image
+                source={require('../../../assets/images/logo-bmart.png')}
+                style={{ width: 76, height: 38 }}
+                resizeMode="contain"
+              />
               <View>
-                <Text style={styles.title}>Member Baiturrahman</Text>
+                <Text style={styles.title}>Member BMart</Text>
                 <Text style={styles.subtitle}>Sinkron Poin Kasir & Belanja Online</Text>
               </View>
             </View>
@@ -352,7 +355,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSucces
                 </TouchableOpacity>
                 {mode === 'login' && (
                   <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
-                    Lupa PIN? Silakan hubungi kasir/admin Baiturrahman Mart untuk bantuan reset PIN member.
+                    Lupa PIN? Silakan hubungi kasir/admin BMart untuk bantuan reset PIN member.
                   </Text>
                 )}
               </View>

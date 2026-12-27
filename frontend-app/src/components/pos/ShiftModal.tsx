@@ -37,6 +37,8 @@ const DENOMINATIONS = [
   { label: '1.000', value: 1000, key: '1k' },
 ]
 
+const DEFAULT_SHIFT_NAME = 'Fulltime'
+
 export const ShiftModal: React.FC<ShiftModalProps> = ({
   isOpen,
   mode,
@@ -45,7 +47,6 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
   onShiftUpdated,
   onLogout,
 }) => {
-  const [shiftName, setShiftName] = useState<string>('Shift 1 (Pagi)')
   const [amountStr, setAmountStr] = useState<string>('')
   const [notes, setNotes] = useState<string>('')
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
@@ -116,7 +117,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
 
     try {
       if (mode === 'open') {
-        await openShift(shiftName, parsedAmount)
+        await openShift(DEFAULT_SHIFT_NAME, parsedAmount)
         onShiftUpdated()
         onClose()
       } else if (mode === 'close') {
@@ -201,7 +202,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
           <div className="p-5 space-y-3.5 bg-slate-50 overflow-y-auto no-scrollbar">
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2 text-xs font-mono">
               <div className="text-center pb-2 border-b border-dashed border-slate-300">
-                <p className="font-bold text-slate-900 text-sm">BAITURRAHMAN MART</p>
+                <p className="font-bold text-slate-900 text-sm">BMART</p>
                 <p className="text-[10px] text-slate-500">BUKTI TUTUP BUKU SHIFT KASIR</p>
                 <p className="text-[10px] text-slate-400 mt-0.5">
                   Petugas: {closedCashierName || currentShift?.cashier_name || currentShift?.cashier || 'Kasir'} • Shift #{closeSummaryResult.shift_id}
@@ -250,7 +251,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
             {/* Print Receipt Section */}
             <div id="printable-receipt" className="hidden print:block font-mono text-xs">
               <div className="text-center pb-2 border-b border-black">
-                <p className="font-bold text-sm">BAITURRAHMAN MART</p>
+                <p className="font-bold text-sm">BMART</p>
                 <p className="text-[10px]">TUTUP SHIFT KASIR #{closeSummaryResult.shift_id}</p>
                 <p className="text-[10px]">Kasir: {closedCashierName || currentShift?.cashier_name || currentShift?.cashier || 'Kasir'}</p>
                 <p className="text-[10px]">Waktu: {new Date().toLocaleString('id-ID')}</p>
@@ -341,17 +342,9 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
 
           {mode === 'open' && (
             <>
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Nama Shift</label>
-                <select
-                  value={shiftName}
-                  onChange={(e) => setShiftName(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="Shift 1 (Pagi)">Shift 1 (Pagi: 07:00 - 15:00)</option>
-                  <option value="Shift 2 (Sore)">Shift 2 (Sore: 15:00 - 22:00)</option>
-                  <option value="Shift Penuh (Full Day)">Shift Penuh (Full Day)</option>
-                </select>
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs">
+                <span className="font-semibold text-slate-600">Mode Shift</span>
+                <span className="font-extrabold text-[#8b1538]">Fulltime (Harian)</span>
               </div>
 
               <div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ticket } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/theme';
 
@@ -10,9 +10,16 @@ interface PromoBannerProps {
 export const PromoBanner: React.FC<PromoBannerProps> = ({ onPressClaim }) => {
   return (
     <View style={styles.banner}>
-      {/* Decorative Badge */}
-      <View style={styles.tag}>
-        <Text style={styles.tagText}>🕌 Baiturrahman Mart • Masjid Merah Cikumpa</Text>
+      {/* Decorative Brand Header */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.sm }}>
+        <View style={[styles.tag, { marginBottom: 0 }]}>
+          <Text style={styles.tagText}>BMart • Masjid Merah Cikumpa</Text>
+        </View>
+        <Image
+          source={require('../../../assets/images/logo-bmart.png')}
+          style={{ width: 96, height: 48 }}
+          resizeMode="contain"
+        />
       </View>
 
       {/* Main Text */}

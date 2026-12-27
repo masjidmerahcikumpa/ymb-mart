@@ -99,17 +99,17 @@ export default function ProfileScreen() {
     const clean = storePhone.replace(/[^0-9]/g, '');
     if (clean) {
       const wa = clean.startsWith('0') ? `62${clean.slice(1)}` : clean;
-      Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent('Assalamualaikum, saya butuh bantuan terkait Baiturrahman Mart.')}`).catch(() => {
+      Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent('Assalamualaikum, saya butuh bantuan terkait BMart.')}`).catch(() => {
         showAppAlert({
           type: 'info',
-          title: 'CS Baiturrahman Mart',
+          title: 'CS BMart',
           message: `Hubungi WhatsApp resmi toko: ${storePhone}`,
         });
       });
     } else {
       showAppAlert({
         type: 'info',
-        title: 'CS Baiturrahman Mart',
+        title: 'CS BMart',
         message: 'Nomor WhatsApp CS toko belum diatur di Pengaturan POS Admin. Silakan hubungi kasir Masjid Baiturrahman.',
       });
     }
@@ -330,7 +330,7 @@ export default function ProfileScreen() {
           {/* Card Top */}
           <View style={styles.cardTopRow}>
             <View>
-              <Text style={styles.cardBrand}>BAITURRAHMAN MART</Text>
+              <Text style={styles.cardBrand}>BMART</Text>
               <Text style={styles.cardSub}>Kartu Anggota Digital • {user.tier}</Text>
             </View>
             <View style={styles.chipGraphic}>
@@ -411,7 +411,7 @@ export default function ProfileScreen() {
               <View style={styles.rewardTextWrap}>
                 <Text style={styles.rewardTitle}>Tukar Poin Langsung di Kasir Toko</Text>
                 <Text style={styles.rewardDesc}>
-                  Setiap belanja Rp 1.000 otomatis mendapat 1 poin. Tunjukkan QR Member di atas kepada kasir Baiturrahman Mart untuk penukaran voucher atau promo langsung.
+                  Setiap belanja Rp 1.000 otomatis mendapat 1 poin. Tunjukkan QR Member di atas kepada kasir BMart untuk penukaran voucher atau promo langsung.
                 </Text>
               </View>
             </View>
@@ -582,7 +582,7 @@ export default function ProfileScreen() {
 
         {/* Version info */}
         <View style={styles.versionBox}>
-          <Text style={styles.versionText}>Baiturrahman Mart Mobile • Versi {appVersion}</Text>
+          <Text style={styles.versionText}>BMart Mobile • Versi {appVersion}</Text>
           <Text style={styles.copyrightText}>© 2026 Masjid Jami' Baiturrahman Sukmajaya Depok</Text>
         </View>
 

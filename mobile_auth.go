@@ -333,7 +333,7 @@ func handleMobileAuthRegister(w http.ResponseWriter, r *http.Request) {
 	token := generateMobileToken(memberID, phone)
 	jsonResponse(w, map[string]interface{}{
 		"success": true,
-		"message": "Pendaftaran member Baiturrahman Mart berhasil!",
+		"message": "Pendaftaran member BMart berhasil!",
 		"token":   token,
 		"member": map[string]interface{}{
 			"member_id":   memberID,

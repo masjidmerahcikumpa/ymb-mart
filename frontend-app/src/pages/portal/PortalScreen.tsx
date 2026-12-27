@@ -122,17 +122,19 @@ export const PortalScreen: React.FC = () => {
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#8b1538]/25 border border-[#d4af37]/30 backdrop-blur-md mb-4 shadow-xs">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#22c55e]" />
             <span className="text-[11px] font-bold tracking-widest uppercase text-[#d4af37]">
-              Sistem Kasir & Ritel Modern v2.2
+              Sistem Kasir & Ritel Modern v2.3
             </span>
           </div>
 
           {/* Title */}
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white flex items-center justify-center gap-3">
-            <span>🕌</span>
-            <span className="bg-gradient-to-r from-white via-slate-100 to-[#d4af37] bg-clip-text text-transparent">
-              Baiturrahman Mart
-            </span>
-          </h1>
+          <div className="flex flex-col items-center justify-center">
+            <img
+              src="/logo-bmart.png"
+              alt="BMart"
+              className="h-20 sm:h-24 w-auto mx-auto mb-2 object-contain drop-shadow-lg"
+            />
+            <h1 className="sr-only">BMart</h1>
+          </div>
 
           <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto mt-3 leading-relaxed">
             Portal terintegrasi kasir POS, backoffice admin & analytics, layar ganda pelanggan, dan sistem presensi staf Masjid Jami' Baiturrahman.
@@ -300,7 +302,7 @@ export const PortalScreen: React.FC = () => {
 
       {/* Footer */}
       <footer className="max-w-6xl w-full mx-auto relative z-10 pt-6 border-t border-white/5 flex flex-wrap items-center justify-between text-xs text-slate-500 gap-4">
-        <p>© 2026 Baiturrahman Mart • Komplek Masjid Jami' Baiturrahman, Sukmajaya</p>
+        <p>© 2026 BMart • Komplek Masjid Jami' Baiturrahman, Sukmajaya</p>
         <p className="font-mono text-[11px]">Single Portable Binary Architecture (React 19 + Go)</p>
       </footer>
     </div>

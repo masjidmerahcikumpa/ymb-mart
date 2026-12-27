@@ -53,7 +53,7 @@ export function broadcastCartUpdate(
   })
 }
 
-export function broadcastShowQRIS(total: number, qrUrl: string, storeName = 'Baiturrahman Mart') {
+export function broadcastShowQRIS(total: number, qrUrl: string, storeName = 'BMart') {
   broadcastCustomerDisplay('show_qris', {
     total,
     qr_url: qrUrl,

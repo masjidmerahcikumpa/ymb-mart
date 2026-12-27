@@ -26,7 +26,7 @@ export interface UserProfile {
 }
 
 const GUEST_USER: UserProfile = {
-  name: 'Tamu Baiturrahman',
+  name: 'Tamu BMart',
   phone: '',
   memberId: '',
   tier: 'REGULER',

@@ -531,12 +531,13 @@ func setupRouter() *http.ServeMux {
 				return
 			}
 			w.Header().Set("Content-Type", mime)
-			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
 			w.Write(data)
 		}
 	}
 	mux.HandleFunc("/favicon.svg", staticDistFile("favicon.svg", "image/svg+xml"))
 	mux.HandleFunc("/icons.svg", staticDistFile("icons.svg", "image/svg+xml"))
+	mux.HandleFunc("/logo-bmart.png", staticDistFile("logo-bmart.png", "image/png"))
 
 	useModernUI := os.Getenv("USE_MODERN_UI") != "false" && os.Getenv("POS_UI") != "legacy"
 
@@ -616,7 +617,7 @@ func setupRouter() *http.ServeMux {
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
 		w.Write(data)
 	}
 	mux.HandleFunc("/logo.png", logoHandler)

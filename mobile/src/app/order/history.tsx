@@ -85,7 +85,7 @@ function mapBackendOrderToPlacedOrder(
     createdAt: bo.created_at || 'Baru Saja',
     dateStr: bo.created_at ? bo.created_at.split(' ')[0] : 'Hari Ini',
     status,
-    driverName: bo.driver_name || 'Kurir Baiturrahman Mart',
+    driverName: bo.driver_name || 'Kurir BMart',
     driverPhone: bo.driver_phone || '',
     etaMinutes: bo.eta_minutes || 15,
     items: (bo.items || []).map((it) => ({
@@ -231,7 +231,7 @@ export default function OrderHistoryScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Riwayat Pesanan</Text>
-          <Text style={styles.headerSubtitle}>Baiturrahman Mart Transaksi & Pengiriman</Text>
+          <Text style={styles.headerSubtitle}>BMart Transaksi & Pengiriman</Text>
         </View>
         <View style={{ width: 38 }} />
       </View>
@@ -480,9 +480,13 @@ export default function OrderHistoryScreen() {
             {/* Invoice Top Header */}
             <View style={styles.invoiceHeader}>
               <View style={styles.invoiceMosqueBadge}>
-                <Text style={{ fontSize: 24 }}>🕌</Text>
+                <Image
+                  source={require('../../../assets/images/logo-bmart.png')}
+                  style={{ width: 76, height: 38 }}
+                  resizeMode="contain"
+                />
                 <View>
-                  <Text style={styles.invoiceShopTitle}>BAITURRAHMAN MART</Text>
+                  <Text style={styles.invoiceShopTitle}>BMART</Text>
                   <Text style={styles.invoiceShopSub}>Nota Digital Belanja Berkah Masjid</Text>
                 </View>
               </View>
@@ -602,7 +606,7 @@ export default function OrderHistoryScreen() {
                 <View style={styles.invoiceBlessing}>
                   <Text style={styles.blessingArabic}>جَزَاكُمُ اللهُ خَيْرًا كَثِيْرًا</Text>
                   <Text style={styles.blessingText}>
-                    Alhamdulillah, terima kasih telah berbelanja di Baiturrahman Mart. Belanja Anda
+                    Alhamdulillah, terima kasih telah berbelanja di BMart. Belanja Anda
                     turut memakmurkan kegiatan dakwah & kas masjid.
                   </Text>
                 </View>

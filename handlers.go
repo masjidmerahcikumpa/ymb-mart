@@ -979,6 +979,9 @@ func handleOpenShift(w http.ResponseWriter, r *http.Request) {
 	if req.Cashier == "" {
 		req.Cashier = "admin"
 	}
+	if strings.TrimSpace(req.ShiftName) == "" {
+		req.ShiftName = "Fulltime"
+	}
 	openedAt := now()
 	res, err := db.Exec("INSERT INTO shifts (shift_name,cashier,opened_at,opening_cash,status,sync_status) VALUES (?,?,?,?,?,?)",
 		req.ShiftName, req.Cashier, openedAt, req.OpeningCash, "open", "pending")
@@ -1052,13 +1055,16 @@ func handleGetActiveShifts(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Database error"}, 500)
 		return
 	}
-	defer rows.Close()
 	var shifts []Shift
 	for rows.Next() {
 		var s Shift
 		rows.Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashIn, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
-		populateOpenShiftStats(&s)
 		shifts = append(shifts, s)
+	}
+	// Close rows before running follow-up queries to avoid SQLite SetMaxOpenConns(1) deadlock
+	rows.Close()
+	for i := range shifts {
+		populateOpenShiftStats(&shifts[i])
 	}
 	if shifts == nil {
 		shifts = []Shift{}
@@ -2070,11 +2076,17 @@ func handleGetTransactions(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, []map[string]interface{}{}, 200)
 		return
 	}
-	defer rows.Close()
-	var txs []map[string]interface{}
+	var txList []Transaction
 	for rows.Next() {
 		var t Transaction
 		rows.Scan(&t.ID, &t.TxID, &t.ShiftID, &t.Total, &t.Discount, &t.Tax, &t.GrandTotal, &t.Payment, &t.AmountPaid, &t.ChangeAmt, &t.Customer, &t.Cashier, &t.Notes, &t.Status, &t.CreatedAt)
+		txList = append(txList, t)
+	}
+	// Close rows before querying tx_items to avoid SQLite SetMaxOpenConns(1) deadlock
+	rows.Close()
+
+	var txs []map[string]interface{}
+	for _, t := range txList {
 		itemRows, itErr := db.Query("SELECT id,tx_id,product_id,name,qty,price,discount,subtotal,notes FROM tx_items WHERE tx_id=?", t.TxID)
 		var items []TxItem
 		if itErr == nil {
@@ -2774,7 +2786,7 @@ func handleReceipt(w http.ResponseWriter, r *http.Request) {
 		items = []TxItem{}
 	}
 
-	storeName := "Baiturrahman Mart"
+	storeName := "BMart"
 	storeAddr := ""
 	receiptFooter := "Terima kasih atas kunjungan Anda!\nBarakallahu fiikum."
 	db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
@@ -4089,9 +4101,9 @@ func getSessionInfo(r *http.Request) (string, *session) {
 	}
 	if db != nil {
 		var role, username, expStr string
-		err := db.QueryRow("SELECT role, username, expires_at FROM active_sessions WHERE token=?", token).Scan(&role, &username, &expStr)
+		err := db.QueryRow("SELECT role, username, CAST(expires_at AS TEXT) FROM active_sessions WHERE token=?", token).Scan(&role, &username, &expStr)
 		if err == nil {
-			exp, parseErr := time.Parse(time.RFC3339, expStr)
+			exp, parseErr := parseSessionExpiry(expStr)
 			if parseErr == nil && time.Now().Before(exp) {
 				s := &session{role: role, username: username, expiresAt: exp}
 				sessionsMu.Lock()
@@ -5611,7 +5623,7 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 		if distanceKm > maxKm {
 			roundedDist := math.Round(distanceKm*100) / 100
 			jsonResponse(w, map[string]interface{}{
-				"error":           fmt.Sprintf("Maaf, alamat Anda berjarak %.2f km (di luar jangkauan antar maksimal %.1f km dari Baiturrahman Mart). Silakan pilih Ambil di Toko (Pickup).", roundedDist, maxKm),
+				"error":           fmt.Sprintf("Maaf, alamat Anda berjarak %.2f km (di luar jangkauan antar maksimal %.1f km dari BMart). Silakan pilih Ambil di Toko (Pickup).", roundedDist, maxKm),
 				"code":            "OUT_OF_DELIVERY_RANGE",
 				"distance_km":     roundedDist,
 				"max_delivery_km": maxKm,
@@ -5752,7 +5764,7 @@ func handleMobileCreateOrder(w http.ResponseWriter, r *http.Request) {
 	initialPaymentStatus := "unpaid"
 
 	// Resolve courier defaults from settings using sqlTx (avoid single-conn SQLite deadlock)
-	driverName := "Kurir Baiturrahman Mart"
+	driverName := "Kurir BMart"
 	driverPhone := ""
 	var cfgCourierName, cfgCourierPhone, cfgStorePhone string
 	if sqlTx.QueryRow("SELECT value FROM settings WHERE key='courier_name'").Scan(&cfgCourierName) == nil && strings.TrimSpace(cfgCourierName) != "" {
@@ -5891,15 +5903,20 @@ func handleMobilePayOrder(w http.ResponseWriter, r *http.Request) {
 
 		var currentStatus string
 		if err := db.QueryRow("SELECT status FROM online_orders WHERE order_no = ?", orderNo).Scan(&currentStatus); err == nil && currentStatus == "pending_payment" {
+			type releaseItem struct{ pid, qty int }
+			var toRelease []releaseItem
 			rows, _ := db.Query("SELECT product_id, qty FROM online_order_items WHERE order_no = ?", orderNo)
 			if rows != nil {
 				for rows.Next() {
-					var pid, qty int
-					if err := rows.Scan(&pid, &qty); err == nil {
-						db.Exec("UPDATE products SET reserved_stock = MAX(0, COALESCE(reserved_stock, 0) - ?), sync_status = 'pending' WHERE id = ?", qty, pid)
+					var it releaseItem
+					if err := rows.Scan(&it.pid, &it.qty); err == nil {
+						toRelease = append(toRelease, it)
 					}
 				}
 				rows.Close()
+			}
+			for _, it := range toRelease {
+				db.Exec("UPDATE products SET reserved_stock = MAX(0, COALESCE(reserved_stock, 0) - ?), sync_status = 'pending' WHERE id = ?", it.qty, it.pid)
 			}
 			now := nowWIB()
 			db.Exec("UPDATE online_orders SET status = 'cancelled', payment_status = ?, updated_at = ?, sync_status = 'pending' WHERE order_no = ?",
@@ -6271,23 +6288,29 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Database error"}, 500)
 		return
 	}
-	defer rows.Close()
+	type orderRow struct {
+		id, itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
+		ordNo, memID, custName, custPhone, fulfill, addr, status, payMethod, payStatus, shopperNotes, driverName, driverPhone string
+		delivLat, delivLng float64
+		expiresAt, createdAt sql.NullString
+	}
+	var orderRows []orderRow
+	for rows.Next() {
+		var o orderRow
+		rows.Scan(&o.id, &o.ordNo, &o.memID, &o.custName, &o.custPhone, &o.fulfill, &o.addr, &o.delivLat, &o.delivLng, &o.status,
+			&o.itemsSubtotal, &o.deliveryFee, &o.discountAmount, &o.infaqAmount, &o.totalAmount,
+			&o.payMethod, &o.payStatus, &o.shopperNotes, &o.driverName, &o.driverPhone, &o.etaMinutes,
+			&o.expiresAt, &o.createdAt)
+		orderRows = append(orderRows, o)
+	}
+	// Close rows before querying online_order_items to avoid SQLite SetMaxOpenConns(1) deadlock
+	rows.Close()
 
 	var orders []map[string]interface{}
-	for rows.Next() {
-		var id, itemsSubtotal, deliveryFee, discountAmount, infaqAmount, totalAmount, etaMinutes int
-		var ordNo, memID, custName, custPhone, fulfill, addr, status, payMethod, payStatus, shopperNotes, driverName, driverPhone string
-		var delivLat, delivLng float64
-		var expiresAt, createdAt sql.NullString
-
-		rows.Scan(&id, &ordNo, &memID, &custName, &custPhone, &fulfill, &addr, &delivLat, &delivLng, &status,
-			&itemsSubtotal, &deliveryFee, &discountAmount, &infaqAmount, &totalAmount,
-			&payMethod, &payStatus, &shopperNotes, &driverName, &driverPhone, &etaMinutes,
-			&expiresAt, &createdAt)
-
+	for _, o := range orderRows {
 		// Fetch items for this order
 		var items []map[string]interface{}
-		itemRows, iErr := db.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", ordNo)
+		itemRows, iErr := db.Query("SELECT product_id, product_name, price, qty, subtotal, shopper_note FROM online_order_items WHERE order_no = ?", o.ordNo)
 		if iErr == nil {
 			for itemRows.Next() {
 				var pid, price, qty, subtotal int
@@ -6307,29 +6330,29 @@ func handleMobileGetOrders(w http.ResponseWriter, r *http.Request) {
 		}
 
 		orders = append(orders, map[string]interface{}{
-			"id":               id,
-			"order_no":         ordNo,
-			"member_id":        memID,
-			"customer_name":    custName,
-			"customer_phone":   custPhone,
-			"fulfillment_type": fulfill,
-			"address_text":     addr,
-			"delivery_lat":     delivLat,
-			"delivery_lng":     delivLng,
-			"status":           status,
-			"items_subtotal":   itemsSubtotal,
-			"delivery_fee":     deliveryFee,
-			"discount_amount":  discountAmount,
-			"infaq_amount":     infaqAmount,
-			"total_amount":     totalAmount,
-			"payment_method":   payMethod,
-			"payment_status":   payStatus,
-			"shopper_notes":    shopperNotes,
-			"driver_name":      driverName,
-			"driver_phone":     driverPhone,
-			"eta_minutes":      etaMinutes,
-			"expires_at":       expiresAt.String,
-			"created_at":       createdAt.String,
+			"id":               o.id,
+			"order_no":         o.ordNo,
+			"member_id":        o.memID,
+			"customer_name":    o.custName,
+			"customer_phone":   o.custPhone,
+			"fulfillment_type": o.fulfill,
+			"address_text":     o.addr,
+			"delivery_lat":     o.delivLat,
+			"delivery_lng":     o.delivLng,
+			"status":           o.status,
+			"items_subtotal":   o.itemsSubtotal,
+			"delivery_fee":     o.deliveryFee,
+			"discount_amount":  o.discountAmount,
+			"infaq_amount":     o.infaqAmount,
+			"total_amount":     o.totalAmount,
+			"payment_method":   o.payMethod,
+			"payment_status":   o.payStatus,
+			"shopper_notes":    o.shopperNotes,
+			"driver_name":      o.driverName,
+			"driver_phone":     o.driverPhone,
+			"eta_minutes":      o.etaMinutes,
+			"expires_at":       o.expiresAt.String,
+			"created_at":       o.createdAt.String,
 			"items":            items,
 		})
 	}
@@ -7268,11 +7291,11 @@ func notifyOrderStatusChange(orderNo, newStatus string) {
 		body = fmt.Sprintf("Pesanan #%s sebesar Rp%s telah dikonfirmasi dan segera disiapkan toko.", orderNo, formatRupiahInt(totalAmount))
 	case "processing":
 		title = "Pesanan Sedang Disiapkan 🍳"
-		body = fmt.Sprintf("Pesanan #%s sedang dikemas oleh staf Baiturrahman Mart.", orderNo)
+		body = fmt.Sprintf("Pesanan #%s sedang dikemas oleh staf BMart.", orderNo)
 	case "ready":
 		if fulfillmentType == "pickup" {
 			title = "Pesanan Siap Diambil! 🏪"
-			body = fmt.Sprintf("Pesanan #%s sudah siap. Silakan ambil di kasir Baiturrahman Mart.", orderNo)
+			body = fmt.Sprintf("Pesanan #%s sudah siap. Silakan ambil di kasir BMart.", orderNo)
 		} else {
 			title = "Pesanan Siap Dikirim! 🛵"
 			body = fmt.Sprintf("Pesanan #%s sudah siap dan sedang menunggu kurir (%s).", orderNo, driverName)
@@ -7282,7 +7305,7 @@ func notifyOrderStatusChange(orderNo, newStatus string) {
 		body = fmt.Sprintf("Pesanan #%s sedang dalam perjalanan menuju alamat Anda (%s).", orderNo, driverName)
 	case "completed":
 		title = "Pesanan Selesai 🎉"
-		body = fmt.Sprintf("Pesanan #%s telah selesai. Terima kasih telah berbelanja di Baiturrahman Mart!", orderNo)
+		body = fmt.Sprintf("Pesanan #%s telah selesai. Terima kasih telah berbelanja di BMart!", orderNo)
 	case "cancelled":
 		title = "Pesanan Dibatalkan ❌"
 		body = fmt.Sprintf("Pesanan #%s telah dibatalkan. Hubungi toko jika ada kendala.", orderNo)

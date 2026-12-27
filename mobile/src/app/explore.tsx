@@ -134,7 +134,7 @@ export default function ExploreScreen() {
 
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Jelajah Katalog</Text>
-          <Text style={styles.headerSubtitle}>Baiturrahman Mart • Supermarket Halal</Text>
+          <Text style={styles.headerSubtitle}>BMart • Supermarket Halal</Text>
         </View>
 
         <TouchableOpacity

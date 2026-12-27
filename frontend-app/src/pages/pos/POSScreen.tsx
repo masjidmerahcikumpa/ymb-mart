@@ -124,7 +124,7 @@ export const POSScreen: React.FC = () => {
     }
     const confirmed = await showConfirmAlert({
       title: 'Konfirmasi Logout',
-      text: 'Keluar dari sesi terminal kasir Baiturrahman Mart?',
+      text: 'Keluar dari sesi terminal kasir BMart?',
       confirmButtonText: 'Ya, Logout',
       cancelButtonText: 'Batal',
       icon: 'question',
@@ -713,12 +713,14 @@ export const POSScreen: React.FC = () => {
       {/* 1. Header Bar */}
       <header className="h-14 bg-[#8b1538] text-white px-4 flex items-center justify-between shadow-md z-10 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center font-bold text-lg">
-            🕌
-          </div>
+          <img
+            src="/logo-bmart.png"
+            alt="BMart"
+            className="h-9 w-auto object-contain shrink-0"
+          />
           <div>
             <h1 className="font-extrabold text-sm sm:text-base leading-tight tracking-wide">
-              Baiturrahman Mart
+              BMart
             </h1>
             <p className="text-[10px] text-rose-200">Terminal Kasir Toko & Masjid</p>
           </div>

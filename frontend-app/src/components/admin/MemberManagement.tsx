@@ -272,7 +272,7 @@ export const MemberManagement: React.FC = () => {
             <div className="px-5 py-4 bg-[#8b1538] text-white flex justify-between items-center">
               <div>
                 <h3 className="font-bold text-sm">{editingMember ? `Edit Member ${editingMember.member_id}` : 'Registrasi Member Baru'}</h3>
-                <p className="text-xs text-white/80">Program Loyalitas Jemaah YMB Mart</p>
+                <p className="text-xs text-white/80">Program Loyalitas Jemaah BMart</p>
               </div>
               <button
                 onClick={() => {

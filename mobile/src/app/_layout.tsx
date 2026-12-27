@@ -28,7 +28,7 @@ async function checkAndApplyOtaUpdate() {
       showAppAlert({
         type: 'info',
         title: 'Pembaruan Aplikasi Tersedia',
-        message: 'Versi terbaru Baiturrahman Mart sudah diunduh. Muat ulang sekarang untuk menerapkan pembaruan?',
+        message: 'Versi terbaru BMart sudah diunduh. Muat ulang sekarang untuk menerapkan pembaruan?',
         cancelText: 'Nanti',
         confirmText: 'Muat Ulang',
         onConfirm: () => {

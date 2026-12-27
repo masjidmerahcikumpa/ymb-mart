@@ -41,13 +41,13 @@ export const CustomerScreen: React.FC = () => {
   )
 
   // Store & Ads Settings from Backend
-  const [storeName, setStoreName] = useState<string>('Baiturrahman Mart')
+  const [storeName, setStoreName] = useState<string>('BMart')
   const [adTitle, setAdTitle] = useState<string>('Belanja Berkah & Hemat Setiap Hari')
   const [adDesc, setAdDesc] = useState<string>(
     'Dapatkan aneka produk kebutuhan harian dengan harga terjangkau dan kualitas terjamin di Masjid Jami\' Baiturrahman.'
   )
   const [adMarquee, setAdMarquee] = useState<string>(
-    '🎉 Selamat datang di Baiturrahman Mart! Belanja berkah & nyaman setiap hari 🎉'
+    '🎉 Selamat datang di BMart! Belanja berkah & nyaman setiap hari 🎉'
   )
   const [adImages, setAdImages] = useState<string[]>([])
   const [adCards, setAdCards] = useState<PromoCard[]>([])
@@ -250,7 +250,7 @@ export const CustomerScreen: React.FC = () => {
         clearPendingReset()
         setQrisData({
           total: data?.total ?? grandTotalRef.current,
-          qr_url: data?.qr_url || '/logo.png',
+          qr_url: data?.qr_url || '/logo.png?v=bmart',
           store_name: data?.store_name || storeNameRef.current,
         })
         break
@@ -320,7 +320,7 @@ export const CustomerScreen: React.FC = () => {
 
   // Format Store Brand Name Header
   const renderedStoreName = useMemo(() => {
-    const parts = (storeName || 'Baiturrahman Mart').split(' ')
+    const parts = (storeName || 'BMart').split(' ')
     if (parts.length > 1) {
       const last = parts.pop()
       return (
@@ -423,7 +423,7 @@ export const CustomerScreen: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-4 max-w-md font-medium">
-                  Stok tersedia di Baiturrahman Mart. Belanja berkah harga ramah!
+                  Stok tersedia di BMart. Belanja berkah harga ramah!
                 </p>
               </div>
             )}
@@ -432,13 +432,13 @@ export const CustomerScreen: React.FC = () => {
               <div className="w-full h-full flex flex-col items-center justify-center text-center p-10 bg-gradient-to-b from-white to-[#f8fafc] animate-[fadeIn_0.4s_ease-out]">
                 <div className="mb-4">
                   <img
-                    src="/logo.png"
-                    alt="Logo YMB"
-                    className="w-24 h-24 object-contain bg-white rounded-full p-1 shadow-[0_6px_18px_rgba(0,0,0,0.08)] border-2 border-[#d4af37]"
+                    src="/logo-bmart.png"
+                    alt="BMart"
+                    className="h-24 w-auto mx-auto object-contain drop-shadow-md"
                   />
                 </div>
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fef2f2] border border-[#fecaca] text-[11.5px] font-extrabold tracking-[0.8px] uppercase text-[#d32f2f] mb-4">
-                  <span>✨ Promo Pilihan Baiturrahman Mart</span>
+                  <span>✨ Promo Pilihan BMart</span>
                 </div>
                 <h2 className="text-[28px] font-black text-[#0f172a] tracking-tight mb-2.5 max-w-[580px] leading-[1.25]">
                   {adTitle}
@@ -496,7 +496,7 @@ export const CustomerScreen: React.FC = () => {
 
         {/* Left Footer */}
         <div className="relative z-[1] flex items-center justify-between p-[10px_24px] border-t border-[#e2e8f0] text-[11.5px] text-[#64748b] bg-[#f8fafc]">
-          <span>Masjid Jami' Baiturrahman &bull; Baiturrahman Mart</span>
+          <span>Masjid Jami' Baiturrahman &bull; BMart</span>
           <span>Customer Display v2.3</span>
         </div>
       </div>
@@ -509,9 +509,9 @@ export const CustomerScreen: React.FC = () => {
         <div className="p-[14px_20px] flex items-center justify-between border-b-2 border-[#e2e8f0] gap-3 bg-white">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/logo.png"
-              alt="Logo YMB"
-              className="w-[52px] h-[52px] object-contain bg-white rounded-full p-0.5 border-2 border-[#d4af37] shrink-0"
+              src="/logo.png?v=bmart"
+              alt="Logo BMart"
+              className="w-[52px] h-[52px] object-contain bg-[#540609] rounded-full p-0.5 border-2 border-[#d4af37] shrink-0"
             />
             <div>
               <h1 className="text-[20px] font-black text-[#0f172a] tracking-tight leading-tight">
@@ -625,7 +625,7 @@ export const CustomerScreen: React.FC = () => {
               <div>
                 <b className="text-[#0f172a]">Informasi Customer:</b>
               </div>
-              <div>Minta dan periksa kembali struk belanja Anda. Terima kasih telah berbelanja di Baiturrahman Mart.</div>
+              <div>Minta dan periksa kembali struk belanja Anda. Terima kasih telah berbelanja di BMart.</div>
             </div>
             <div className="text-[13px] font-extrabold text-[#0f172a] tabular-nums bg-white p-[4px_10px] rounded-lg border border-[#cbd5e1] shrink-0 font-mono">
               {currentTime}
@@ -642,9 +642,9 @@ export const CustomerScreen: React.FC = () => {
           <div className="bg-white rounded-[24px] p-[32px_36px] max-w-[460px] w-[92%] shadow-[0_25px_60px_rgba(0,0,0,0.3)] border-2 border-[#d4af37] slide-in">
             <div className="text-center mb-3">
               <img
-                src="/logo.png"
-                alt="Logo YMB"
-                className="w-16 h-16 object-contain bg-white rounded-full p-1 mx-auto shadow-[0_4px_14px_rgba(0,0,0,0.1)] border-2 border-[#d4af37]"
+                src="/logo-bmart.png"
+                alt="BMart"
+                className="h-16 w-auto object-contain mx-auto drop-shadow-sm"
               />
             </div>
             <div className="inline-flex items-center gap-1.5 bg-[#fef2f2] p-[5px_14px] rounded-full border border-[#fecaca] mb-2.5">

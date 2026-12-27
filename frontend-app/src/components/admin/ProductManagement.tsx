@@ -504,7 +504,7 @@ export const ProductManagement: React.FC = () => {
                 <h3 className="font-bold text-sm">
                   {editingProduct ? 'Edit Master Produk' : 'Tambah Produk Baru'}
                 </h3>
-                <p className="text-xs text-white/80">Katalog Baiturrahman Mart</p>
+                <p className="text-xs text-white/80">Katalog BMart</p>
               </div>
               <button
                 onClick={() => setIsFormOpen(false)}

@@ -269,7 +269,7 @@ export const SystemSettings: React.FC = () => {
       if (restarted) {
         await showSuccessAlert(
           `Berhasil Update ke v${targetVer}!`,
-          'Aplikasi Baiturrahman Mart telah diperbarui dan siap digunakan.'
+          'Aplikasi BMart telah diperbarui dan siap digunakan.'
         )
         window.location.reload()
       } else {
@@ -526,7 +526,7 @@ export const SystemSettings: React.FC = () => {
                     <label className="block text-xs font-bold text-slate-700 mb-1">Nama Toko *</label>
                     <input
                       type="text"
-                      value={formData['store_name'] || 'Baiturrahman Mart'}
+                      value={formData['store_name'] || 'BMart'}
                       onChange={(e) => handleChange('store_name', e.target.value)}
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#8b1538]"
                     />
@@ -733,9 +733,9 @@ export const SystemSettings: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        value={formData['qris_merchant_name'] || 'Baiturrahman Mart (ShopeePay QRIS)'}
+                        value={formData['qris_merchant_name'] || 'BMart (ShopeePay QRIS)'}
                         onChange={(e) => handleChange('qris_merchant_name', e.target.value)}
-                        placeholder="Baiturrahman Mart (ShopeePay QRIS)"
+                        placeholder="BMart (ShopeePay QRIS)"
                         className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
                       />
                     </div>

@@ -90,7 +90,7 @@ export const AdminScreen: React.FC = () => {
   const handleLogout = async () => {
     const confirmed = await showConfirmAlert({
       title: 'Konfirmasi Logout',
-      text: 'Keluar dari sesi Administrator Backoffice Baiturrahman Mart?',
+      text: 'Keluar dari sesi Administrator Backoffice BMart?',
       confirmButtonText: 'Ya, Logout',
       cancelButtonText: 'Batal',
       icon: 'question',
@@ -120,11 +120,13 @@ export const AdminScreen: React.FC = () => {
       >
         <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-9 h-9 rounded-xl bg-[#8b1538] flex items-center justify-center text-white text-lg font-bold shadow-md shrink-0">
-              🕌
-            </div>
+            <img
+              src="/logo-bmart.png"
+              alt="BMart"
+              className="h-9 w-auto object-contain shrink-0"
+            />
             <div className="truncate">
-              <h1 className="font-bold text-sm text-white leading-tight truncate">YMB Mart</h1>
+              <h1 className="font-bold text-sm text-white leading-tight truncate">BMart</h1>
               <p className="text-[11px] text-slate-400 truncate">Backoffice & Analytics</p>
             </div>
           </div>
@@ -406,7 +408,7 @@ export const AdminScreen: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <Store className="w-4 h-4 text-[#8b1538] shrink-0" />
-              <span className="hidden sm:inline">Baiturrahman Mart Backoffice</span>
+              <span className="hidden sm:inline">BMart Backoffice</span>
               <span className="hidden sm:inline">/</span>
               <span className="text-slate-800 capitalize font-bold">
                 {activeTab === 'dashboard'

@@ -193,7 +193,7 @@ export const AddressModal: React.FC<AddressModalProps> = ({
               </Text>
               <Text style={styles.subtitle}>
                 {isAdding
-                  ? `Layanan antar maksimal radius ${storeConfig.maxDeliveryKm} km dari Baiturrahman Mart`
+                  ? `Layanan antar maksimal radius ${storeConfig.maxDeliveryKm} km dari BMart`
                   : `Kurir kami mengantar dalam radius maks ${storeConfig.maxDeliveryKm} km dari toko`}
               </Text>
             </View>

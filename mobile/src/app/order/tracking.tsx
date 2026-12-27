@@ -73,7 +73,7 @@ export default function OrderTrackingScreen() {
     StoreDeliveryConfig & { courierName: string; courierPhone: string; courierVehicle: string }
   >({
     ...DEFAULT_STORE_DELIVERY_CONFIG,
-    courierName: 'Kurir Baiturrahman Mart',
+    courierName: 'Kurir BMart',
     courierPhone: '',
     courierVehicle: '',
   });
@@ -87,7 +87,7 @@ export default function OrderTrackingScreen() {
           storeLat: cfg.storeLat,
           storeLng: cfg.storeLng,
           maxDeliveryKm: cfg.maxDeliveryKm,
-          courierName: cfg.courierName || 'Kurir Baiturrahman Mart',
+          courierName: cfg.courierName || 'Kurir BMart',
           courierPhone: cfg.courierPhone || cfg.storePhone || '',
           courierVehicle: cfg.courierVehicle || '',
         });
@@ -159,7 +159,7 @@ export default function OrderTrackingScreen() {
   }, [orderStatus]);
 
   const driverName =
-    backendOrder?.driver_name || lastOrder?.driverName || storeConfig.courierName || 'Kurir Baiturrahman Mart';
+    backendOrder?.driver_name || lastOrder?.driverName || storeConfig.courierName || 'Kurir BMart';
   const driverPhone =
     backendOrder?.driver_phone || lastOrder?.driverPhone || storeConfig.courierPhone || '';
   const etaMinutes = backendOrder?.eta_minutes ?? lastOrder?.etaMinutes ?? 15;
@@ -251,7 +251,7 @@ export default function OrderTrackingScreen() {
     }
     let cleanPhone = driverPhone.replace(/[^0-9]/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.slice(1);
-    const msg = `Halo ${driverName}, saya pemesan pesanan #${orderId} di Baiturrahman Mart.`;
+    const msg = `Halo ${driverName}, saya pemesan pesanan #${orderId} di BMart.`;
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`).catch(() => {
       showAppAlert({
         type: 'error',
@@ -318,7 +318,7 @@ export default function OrderTrackingScreen() {
             showAppAlert({
               type: 'info',
               title: 'Bantuan Toko',
-              message: 'Silakan hubungi kasir / CS Baiturrahman Mart melalui menu Profil untuk bantuan pesanan ini.',
+              message: 'Silakan hubungi kasir / CS BMart melalui menu Profil untuk bantuan pesanan ini.',
             })
           }
           activeOpacity={0.7}
@@ -469,7 +469,7 @@ export default function OrderTrackingScreen() {
                 {storeConfig.courierVehicle ? (
                   <Text style={styles.vehicleInfo}>{storeConfig.courierVehicle}</Text>
                 ) : null}
-                <Text style={styles.ratingText}>Pengantaran Amanah & Cepat Baiturrahman Mart</Text>
+                <Text style={styles.ratingText}>Pengantaran Amanah & Cepat BMart</Text>
               </View>
             </View>
 
@@ -545,7 +545,7 @@ export default function OrderTrackingScreen() {
                   </Text>
                   <Text style={styles.stepSub}>
                     {orderStatus === 'ready'
-                      ? 'Silakan tunjukkan nomor pesanan ke kasir Baiturrahman Mart'
+                      ? 'Silakan tunjukkan nomor pesanan ke kasir BMart'
                       : 'Staf toko memilihkan barang segar sesuai catatan belanja'}
                   </Text>
                 </View>
@@ -747,7 +747,7 @@ export default function OrderTrackingScreen() {
                 </Text>
                 <Text style={styles.receiptAddressVal}>
                   {isPickup
-                    ? 'Ambil di Toko (Baiturrahman Mart)'
+                    ? 'Ambil di Toko (BMart)'
                     : backendOrder?.address_text || lastOrder?.address || '-'}
                 </Text>
               </View>

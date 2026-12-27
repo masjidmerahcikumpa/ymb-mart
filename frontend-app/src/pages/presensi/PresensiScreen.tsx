@@ -393,7 +393,7 @@ export const PresensiScreen: React.FC = () => {
           </div>
           <div>
             <h1 className="font-extrabold text-base tracking-wide text-white flex items-center gap-2">
-              <span>BAITURRAHMAN MART</span>
+              <span>BMART</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                 Presensi Digital
               </span>
@@ -915,7 +915,7 @@ export const PresensiScreen: React.FC = () => {
             Panel Admin
           </Link>
           <span>&bull;</span>
-          <span className="text-slate-500">YMB Mart POS v2.2</span>
+          <span className="text-slate-500">BMart POS v2.2</span>
         </div>
       </footer>
     </div>

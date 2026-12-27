@@ -46,7 +46,7 @@ export const DailyReportView: React.FC = () => {
       return s
     }
     const rows: unknown[][] = [
-      ['LAPORAN REKAP PENJUALAN - BAITURRAHMAN MART'],
+      ['LAPORAN REKAP PENJUALAN - BMART'],
       ['Periode', report.date],
       [''],
       ['RINGKASAN EKSEKUTIF'],
@@ -194,12 +194,14 @@ export const DailyReportView: React.FC = () => {
         {/* Printable Letterhead Header */}
         <div className="border-b-2 border-slate-800 pb-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-[#8b1538] rounded-xl flex items-center justify-center text-white text-2xl font-bold shadow-xs">
-              🕌
-            </div>
+            <img
+              src="/logo-bmart.png"
+              alt="BMart"
+              className="h-12 w-auto object-contain shrink-0"
+            />
             <div>
               <h2 className="text-xl font-black text-slate-900 leading-tight">
-                BAITURRAHMAN MART
+                BMART
               </h2>
               <p className="text-xs text-slate-500 font-medium">
                 Yayasan Masjid Jami' Baiturrahman • Sukmajaya, Depok
