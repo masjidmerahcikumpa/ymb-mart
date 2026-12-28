@@ -72,7 +72,8 @@ export const UserManagement: React.FC = () => {
   })
 
   const changePassMutation = useMutation({
-    mutationFn: changePassword,
+    mutationFn: (payload: { username: string; old_password: string; new_password: string }) =>
+      changePassword(payload, 'admin'),
     onSuccess: () => {
       setIsChangeAdminPassOpen(false)
       setOldAdminPassword('')

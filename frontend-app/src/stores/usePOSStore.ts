@@ -36,7 +36,7 @@ interface POSState {
 }
 
 function getActiveCashierName(): string {
-  const user = useAuthStore.getState().user
+  const user = useAuthStore.getState().kasirSession?.user
   return user?.displayName || user?.username || 'Kasir'
 }
 

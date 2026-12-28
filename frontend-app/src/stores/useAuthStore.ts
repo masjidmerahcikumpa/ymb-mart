@@ -1,50 +1,85 @@
 import { create } from 'zustand'
-import { setSessionAuth, clearSession, getSessionToken, getSavedUserRaw } from '@/services/api'
+import {
+  setSessionAuth,
+  clearSession,
+  getSessionSlot,
+  type AuthScope,
+  type StoredAuthUser,
+} from '@/services/api'
 
-export interface AuthUser {
-  username: string
-  displayName: string
-  role: 'admin' | 'cashier' | 'kasir'
+export type AuthUser = StoredAuthUser
+
+export interface RoleSession {
+  token: string
+  user: AuthUser
 }
 
 interface AuthState {
-  isAuthenticated: boolean;
-  user: AuthUser | null;
-  token: string | null;
-  login: (token: string, user: AuthUser) => void;
-  logout: () => void;
+  adminSession: RoleSession | null
+  kasirSession: RoleSession | null
+  login: (token: string, user: AuthUser) => void
+  logout: (scope: AuthScope) => void
+  syncFromStorage: () => void
 }
 
-export const useAuthStore = create<AuthState>((set, get) => {
-  const savedToken = getSessionToken()
-  const savedUserStr = getSavedUserRaw()
-  let savedUser: AuthUser | null = null
-  if (savedUserStr) {
-    try {
-      savedUser = JSON.parse(savedUserStr)
-    } catch {
-      // ignore
-    }
-  }
+export const useAuthStore = create<AuthState>((set) => {
+  const initialAdmin = getSessionSlot('admin')
+  const initialKasir = getSessionSlot('kasir')
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('ymb:unauthorized', () => {
-      set({ isAuthenticated: false, token: null, user: null })
+    window.addEventListener('ymb:unauthorized', (ev: Event) => {
+      const detail = (ev as CustomEvent<{ scope?: AuthScope }>).detail
+      const scope = detail?.scope
+      if (scope === 'admin') {
+        set({ adminSession: null })
+      } else if (scope === 'kasir') {
+        set({ kasirSession: null })
+      } else {
+        set({
+          adminSession: getSessionSlot('admin'),
+          kasirSession: getSessionSlot('kasir'),
+        })
+      }
+    })
+
+    window.addEventListener('storage', (ev: StorageEvent) => {
+      if (
+        !ev.key ||
+        ev.key.startsWith('ymb_admin_') ||
+        ev.key.startsWith('ymb_kasir_')
+      ) {
+        set({
+          adminSession: getSessionSlot('admin'),
+          kasirSession: getSessionSlot('kasir'),
+        })
+      }
     })
   }
 
   return {
-    isAuthenticated: Boolean(savedToken && savedUser),
-    user: savedUser,
-    token: savedToken || null,
+    adminSession: initialAdmin,
+    kasirSession: initialKasir,
     login: (token: string, user: AuthUser) => {
       setSessionAuth(token, user)
-      set({ isAuthenticated: true, token, user })
+      if (user.role === 'admin') {
+        set({ adminSession: { token, user } })
+      } else {
+        set({ kasirSession: { token, user } })
+      }
     },
-    logout: () => {
-      clearSession(get().user?.role)
-      set({ isAuthenticated: false, token: null, user: null })
+    logout: (scope: AuthScope) => {
+      clearSession(scope)
+      if (scope === 'admin') {
+        set({ adminSession: null })
+      } else {
+        set({ kasirSession: null })
+      }
+    },
+    syncFromStorage: () => {
+      set({
+        adminSession: getSessionSlot('admin'),
+        kasirSession: getSessionSlot('kasir'),
+      })
     },
   }
 })
-

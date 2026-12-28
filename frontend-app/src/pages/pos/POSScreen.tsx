@@ -66,7 +66,7 @@ export const POSScreen: React.FC = () => {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Auth & Shift State
-  const authUser = useAuthStore((state) => state.user)
+  const authUser = useAuthStore((state) => state.kasirSession?.user ?? null)
   const logout = useAuthStore((state) => state.logout)
   const [shiftModalMode, setShiftModalMode] = useState<'open' | 'close' | 'cash_in' | 'cash_drop' | null>(null)
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -130,16 +130,16 @@ export const POSScreen: React.FC = () => {
       icon: 'question',
     })
     if (confirmed) {
-      await logoutUser()
-      logout()
-      navigate('/login', { replace: true })
+      await logoutUser('kasir')
+      logout('kasir')
+      navigate('/login?redirect=/kasir', { replace: true })
     }
   }
 
   const handleShiftCloseLogout = async () => {
-    await logoutUser()
-    logout()
-    navigate('/login', { replace: true })
+    await logoutUser('kasir')
+    logout('kasir')
+    navigate('/login?redirect=/kasir', { replace: true })
   }
 
   // POS Store

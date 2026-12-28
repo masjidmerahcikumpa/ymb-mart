@@ -15,71 +15,100 @@ import type {
 
 export const API_BASE = ''
 
-let cachedCSRF: string | null = null
+export type AuthScope = 'admin' | 'kasir'
 
-const TAB_TOKEN_KEY = 'ymb_tab_session_token'
-const TAB_USER_KEY = 'ymb_tab_user'
+export interface StoredAuthUser {
+  username: string
+  displayName: string
+  role: 'admin' | 'cashier' | 'kasir'
+}
+
+const cachedCSRFByScope: Record<AuthScope, string | null> = {
+  admin: null,
+  kasir: null,
+}
+
+let lastLoginScope: AuthScope | null = null
+
+const LEGACY_TAB_TOKEN_KEY = 'ymb_tab_session_token'
+const LEGACY_TAB_USER_KEY = 'ymb_tab_user'
 const ADMIN_TOKEN_KEY = 'ymb_admin_session_token'
 const ADMIN_USER_KEY = 'ymb_admin_user'
 const KASIR_TOKEN_KEY = 'ymb_kasir_session_token'
 const KASIR_USER_KEY = 'ymb_kasir_user'
 
-function roleStorageKeys(role?: string) {
-  if (role === 'admin') {
+function roleStorageKeys(scope: AuthScope) {
+  if (scope === 'admin') {
     return { tokenKey: ADMIN_TOKEN_KEY, userKey: ADMIN_USER_KEY }
   }
   return { tokenKey: KASIR_TOKEN_KEY, userKey: KASIR_USER_KEY }
 }
 
-function hydrateTabSessionFromLocal() {
+function cleanupLegacySharedKeys() {
   if (typeof window === 'undefined') return
-  const existing = sessionStorage.getItem(TAB_TOKEN_KEY)
-  if (existing) return
-
-  const path = window.location.pathname || ''
-  let preferredToken = ''
-  let preferredUser = ''
-
-  if (path.startsWith('/admin')) {
-    preferredToken = localStorage.getItem(ADMIN_TOKEN_KEY) || ''
-    preferredUser = localStorage.getItem(ADMIN_USER_KEY) || ''
-  } else if (path.startsWith('/kasir')) {
-    preferredToken = localStorage.getItem(KASIR_TOKEN_KEY) || localStorage.getItem(ADMIN_TOKEN_KEY) || ''
-    preferredUser = localStorage.getItem(KASIR_USER_KEY) || localStorage.getItem(ADMIN_USER_KEY) || ''
-  } else {
-    preferredToken = localStorage.getItem(KASIR_TOKEN_KEY) || localStorage.getItem(ADMIN_TOKEN_KEY) || ''
-    preferredUser = localStorage.getItem(KASIR_USER_KEY) || localStorage.getItem(ADMIN_USER_KEY) || ''
-  }
-
-  // One-time migration from legacy shared keys
-  if (!preferredToken) {
-    const legacyTok = localStorage.getItem('ymb_session_token') || ''
-    const legacyUser = localStorage.getItem('ymb_user') || ''
-    if (legacyTok && legacyUser) {
-      preferredToken = legacyTok
-      preferredUser = legacyUser
-      try {
-        const parsed = JSON.parse(legacyUser)
-        const keys = roleStorageKeys(parsed?.role)
+  const legacyTok = localStorage.getItem('ymb_session_token') || ''
+  const legacyUser = localStorage.getItem('ymb_user') || ''
+  if (legacyTok && legacyUser) {
+    try {
+      const parsed = JSON.parse(legacyUser)
+      const scope: AuthScope = parsed?.role === 'admin' ? 'admin' : 'kasir'
+      const keys = roleStorageKeys(scope)
+      if (!localStorage.getItem(keys.tokenKey)) {
         localStorage.setItem(keys.tokenKey, legacyTok)
         localStorage.setItem(keys.userKey, legacyUser)
-      } catch {
-        // ignore parse error
       }
-      localStorage.removeItem('ymb_session_token')
-      localStorage.removeItem('ymb_user')
+    } catch {
+      // ignore parse error
     }
+    localStorage.removeItem('ymb_session_token')
+    localStorage.removeItem('ymb_user')
   }
+  sessionStorage.removeItem(LEGACY_TAB_TOKEN_KEY)
+  sessionStorage.removeItem(LEGACY_TAB_USER_KEY)
+}
 
-  if (preferredToken && preferredUser) {
-    sessionStorage.setItem(TAB_TOKEN_KEY, preferredToken)
-    sessionStorage.setItem(TAB_USER_KEY, preferredUser)
+export function resolveActiveAuthScope(explicitScope?: AuthScope): AuthScope {
+  if (explicitScope) return explicitScope
+  if (typeof window === 'undefined') return 'admin'
+  const path = window.location.pathname || ''
+  if (path.startsWith('/admin') || path.startsWith('/dashboard')) return 'admin'
+  if (path.startsWith('/kasir')) return 'kasir'
+  if (path.startsWith('/login')) {
+    if (lastLoginScope) return lastLoginScope
+    const params = new URLSearchParams(window.location.search || '')
+    const redirect = params.get('redirect') || ''
+    if (redirect.startsWith('/admin') || redirect.startsWith('/dashboard')) return 'admin'
+    if (redirect.startsWith('/kasir')) return 'kasir'
+    return 'kasir'
+  }
+  if (localStorage.getItem(KASIR_TOKEN_KEY)) return 'kasir'
+  return 'admin'
+}
+
+export function getSessionSlot(scope: AuthScope): { token: string; user: StoredAuthUser } | null {
+  if (typeof window === 'undefined') return null
+  cleanupLegacySharedKeys()
+  const { tokenKey, userKey } = roleStorageKeys(scope)
+  const token = localStorage.getItem(tokenKey) || ''
+  const rawUser = localStorage.getItem(userKey) || ''
+  if (!token || !rawUser) return null
+  try {
+    const parsed = JSON.parse(rawUser) as StoredAuthUser
+    if (!parsed || !parsed.role) return null
+    if (scope === 'admin' && parsed.role !== 'admin') return null
+    if (scope === 'kasir' && parsed.role === 'admin') return null
+    return { token, user: parsed }
+  } catch {
+    return null
   }
 }
 
-export async function getCSRFToken(forceRefresh = false): Promise<string> {
-  if (cachedCSRF && !forceRefresh) return cachedCSRF
-  const sessionToken = getSessionToken()
+export async function getCSRFToken(forceRefresh = false, scope?: AuthScope): Promise<string> {
+  const activeScope = resolveActiveAuthScope(scope)
+  if (cachedCSRFByScope[activeScope] && !forceRefresh) {
+    return cachedCSRFByScope[activeScope] as string
+  }
+  const sessionToken = getSessionToken(activeScope)
   if (!sessionToken) return ''
   try {
     const res = await fetch(`${API_BASE}/api/csrf-token`, {
@@ -93,8 +122,8 @@ export async function getCSRFToken(forceRefresh = false): Promise<string> {
           path.startsWith('/customer') ||
           path.startsWith('/presensi') ||
           path.startsWith('/receipt')
-        clearSession()
-        window.dispatchEvent(new Event('ymb:unauthorized'))
+        clearSession(activeScope)
+        window.dispatchEvent(new CustomEvent('ymb:unauthorized', { detail: { scope: activeScope } }))
         if (!isPublicPage) {
           window.location.href = `/login?redirect=${encodeURIComponent(path)}`
         }
@@ -104,7 +133,7 @@ export async function getCSRFToken(forceRefresh = false): Promise<string> {
     if (res.ok) {
       const data = await res.json()
       const val = data.csrf_token || data.token || ''
-      cachedCSRF = val
+      cachedCSRFByScope[activeScope] = val
       return val
     }
   } catch (err) {
@@ -113,53 +142,49 @@ export async function getCSRFToken(forceRefresh = false): Promise<string> {
   return ''
 }
 
-export function getSessionToken(): string {
-  hydrateTabSessionFromLocal()
-  return sessionStorage.getItem(TAB_TOKEN_KEY) || ''
+export function getSessionToken(scope?: AuthScope): string {
+  const activeScope = resolveActiveAuthScope(scope)
+  return getSessionSlot(activeScope)?.token || ''
 }
 
-export function getSavedUserRaw(): string | null {
-  hydrateTabSessionFromLocal()
-  return sessionStorage.getItem(TAB_USER_KEY)
+export function getSavedUserRaw(scope?: AuthScope): string | null {
+  const activeScope = resolveActiveAuthScope(scope)
+  const slot = getSessionSlot(activeScope)
+  return slot ? JSON.stringify(slot.user) : null
 }
 
-export function setSessionToken(token: string) {
-  sessionStorage.setItem(TAB_TOKEN_KEY, token)
-  cachedCSRF = null
-}
-
-export function setSessionAuth(token: string, user: { username: string; displayName: string; role: string }) {
-  const userStr = JSON.stringify(user)
-  sessionStorage.setItem(TAB_TOKEN_KEY, token)
-  sessionStorage.setItem(TAB_USER_KEY, userStr)
-  const { tokenKey, userKey } = roleStorageKeys(user.role)
+export function setSessionToken(token: string, scope?: AuthScope) {
+  const activeScope = resolveActiveAuthScope(scope)
+  const { tokenKey } = roleStorageKeys(activeScope)
   localStorage.setItem(tokenKey, token)
-  localStorage.setItem(userKey, userStr)
+  cachedCSRFByScope[activeScope] = null
+}
+
+export function setSessionAuth(token: string, user: StoredAuthUser) {
+  const scope: AuthScope = user.role === 'admin' ? 'admin' : 'kasir'
+  const { tokenKey, userKey } = roleStorageKeys(scope)
+  localStorage.setItem(tokenKey, token)
+  localStorage.setItem(userKey, JSON.stringify(user))
+  cleanupLegacySharedKeys()
   localStorage.removeItem('ymb_session_token')
   localStorage.removeItem('ymb_user')
-  cachedCSRF = null
+  lastLoginScope = scope
+  cachedCSRFByScope[scope] = null
 }
 
-export function clearSession(role?: string) {
-  let targetRole = role
-  if (!targetRole) {
-    const raw = sessionStorage.getItem(TAB_USER_KEY)
-    if (raw) {
-      try {
-        targetRole = JSON.parse(raw)?.role
-      } catch {
-        // ignore
-      }
-    }
+export function clearSession(scope?: AuthScope) {
+  const targetScope = resolveActiveAuthScope(scope)
+  const { tokenKey, userKey } = roleStorageKeys(targetScope)
+  localStorage.removeItem(tokenKey)
+  localStorage.removeItem(userKey)
+  if (typeof window !== 'undefined') {
+    sessionStorage.removeItem(LEGACY_TAB_TOKEN_KEY)
+    sessionStorage.removeItem(LEGACY_TAB_USER_KEY)
   }
-  sessionStorage.removeItem(TAB_TOKEN_KEY)
-  sessionStorage.removeItem(TAB_USER_KEY)
-  if (targetRole) {
-    const { tokenKey, userKey } = roleStorageKeys(targetRole)
-    localStorage.removeItem(tokenKey)
-    localStorage.removeItem(userKey)
+  if (lastLoginScope === targetScope) {
+    lastLoginScope = null
   }
-  cachedCSRF = null
+  cachedCSRFByScope[targetScope] = null
 }
 
 function shouldSkipAutoLogout(endpoint: string): boolean {
@@ -174,9 +199,11 @@ function shouldSkipAutoLogout(endpoint: string): boolean {
 export async function request<T>(
   endpoint: string,
   options: RequestInit = {},
-  _retriedCSRF = false
+  _retriedCSRF = false,
+  explicitScope?: AuthScope
 ): Promise<T> {
-  const token = getSessionToken()
+  const activeScope = resolveActiveAuthScope(explicitScope)
+  const token = getSessionToken(activeScope)
   const headers = new Headers(options.headers || {})
   const method = (options.method || 'GET').toUpperCase()
 
@@ -194,7 +221,7 @@ export async function request<T>(
     !endpoint.startsWith('/api/login') &&
     !endpoint.startsWith('/api/presensi')
   ) {
-    const csrf = await getCSRFToken(_retriedCSRF)
+    const csrf = await getCSRFToken(_retriedCSRF, activeScope)
     if (csrf) {
       headers.set('X-CSRF-Token', csrf)
     }
@@ -216,8 +243,8 @@ export async function request<T>(
       ['POST', 'PUT', 'DELETE'].includes(method) &&
       String(errText).toLowerCase().includes('csrf')
     ) {
-      cachedCSRF = null
-      return request<T>(endpoint, options, true)
+      cachedCSRFByScope[activeScope] = null
+      return request<T>(endpoint, options, true, activeScope)
     }
 
     // Auto-logout and redirect on expired/invalid session (401)
@@ -228,9 +255,9 @@ export async function request<T>(
         path.startsWith('/customer') ||
         path.startsWith('/presensi') ||
         path.startsWith('/receipt')
-      if (!isPublicPage && getSessionToken()) {
-        clearSession()
-        window.dispatchEvent(new Event('ymb:unauthorized'))
+      if (!isPublicPage && getSessionToken(activeScope)) {
+        clearSession(activeScope)
+        window.dispatchEvent(new CustomEvent('ymb:unauthorized', { detail: { scope: activeScope } }))
         window.location.href = `/login?redirect=${encodeURIComponent(path)}`
       }
     }
@@ -256,11 +283,28 @@ export async function loginUser(username: string, password: string): Promise<{
   })
 }
 
-export async function logoutUser(): Promise<{ status: string }> {
+export async function logoutUser(scope?: AuthScope, explicitToken?: string): Promise<{ status: string }> {
+  if (explicitToken) {
+    try {
+      const res = await fetch(`${API_BASE}/api/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: explicitToken,
+        },
+      })
+      if (res.ok) return res.json()
+    } catch {
+      // best-effort token revoke
+    }
+    return { status: 'ok' }
+  }
+  const targetScope = resolveActiveAuthScope(scope)
   try {
-    return await request('/api/logout', { method: 'POST' })
+    return await request('/api/logout', { method: 'POST' }, false, targetScope)
   } finally {
-    clearSession()
+    clearSession(targetScope)
   }
 }
 
@@ -796,15 +840,23 @@ export async function fetchReceiptDetail(txId: string): Promise<ReceiptDetail> {
 }
 
 // === Change Admin Password ===
-export async function changePassword(payload: {
-  username: string
-  old_password: string
-  new_password: string
-}): Promise<{ status: string; message?: string }> {
-  return request('/api/change-password', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+export async function changePassword(
+  payload: {
+    username: string
+    old_password: string
+    new_password: string
+  },
+  scope?: AuthScope
+): Promise<{ status: string; message?: string }> {
+  return request(
+    '/api/change-password',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    false,
+    scope
+  )
 }
 
 // === Member Transactions History ===

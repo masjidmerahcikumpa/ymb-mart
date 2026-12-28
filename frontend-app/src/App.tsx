@@ -46,7 +46,7 @@ export const App: React.FC = () => {
           <Route
             path="/kasir"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredRole="kasir">
                 <POSScreen />
               </ProtectedRoute>
             }

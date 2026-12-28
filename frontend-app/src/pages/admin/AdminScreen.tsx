@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { logoutUser, checkAppUpdate } from '@/services/api'
@@ -65,7 +65,9 @@ type AdminTab =
 
 export const AdminScreen: React.FC = () => {
   const navigate = useNavigate()
-  const { user, logout } = useAuthStore()
+  const adminSession = useAuthStore((s) => s.adminSession)
+  const logout = useAuthStore((s) => s.logout)
+  const user = adminSession?.user ?? null
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard')
   const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString('id-ID'))
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
@@ -96,9 +98,9 @@ export const AdminScreen: React.FC = () => {
       icon: 'question',
     })
     if (confirmed) {
-      await logoutUser()
-      logout()
-      navigate('/login', { replace: true })
+      await logoutUser('admin')
+      logout('admin')
+      navigate('/login?redirect=/admin', { replace: true })
     }
   }
 
@@ -368,13 +370,15 @@ export const AdminScreen: React.FC = () => {
 
         {/* Back to POS Navigation */}
         <div className="p-3 border-t border-slate-800">
-          <Link
-            to="/kasir"
+          <a
+            href="/kasir"
+            target="_blank"
+            rel="noopener noreferrer"
             className="flex items-center justify-center gap-2 w-full py-2.5 bg-slate-800 hover:bg-[#8b1538] text-white rounded-xl text-xs font-bold transition-all shadow-xs"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Buka Layar Kasir POS</span>
-          </Link>
+          </a>
         </div>
       </aside>
 

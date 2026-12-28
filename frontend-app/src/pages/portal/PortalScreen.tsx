@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { logoutUser, fetchSyncStatus, getSessionToken } from '@/services/api'
+import { logoutUser, fetchSyncStatus, type AuthScope } from '@/services/api'
 import { showConfirmAlert } from '@/utils/alert'
 import {
   ShoppingCart,
@@ -20,7 +20,10 @@ import {
 } from 'lucide-react'
 
 export const PortalScreen: React.FC = () => {
-  const { isAuthenticated, user, logout } = useAuthStore()
+  const adminSession = useAuthStore((s) => s.adminSession)
+  const kasirSession = useAuthStore((s) => s.kasirSession)
+  const logout = useAuthStore((s) => s.logout)
+  const hasAnySession = Boolean(adminSession || kasirSession)
   const [currentTime, setCurrentTime] = useState<string>(new Date().toLocaleTimeString('id-ID'))
 
   const { data: healthData } = useQuery<{ status?: string; db?: string; version?: string }>({
@@ -44,13 +47,13 @@ export const PortalScreen: React.FC = () => {
   const { data: activeShifts = [] } = useQuery<Array<{ id: number }>>({
     queryKey: ['portal-active-shifts'],
     queryFn: async () => {
-      const tok = getSessionToken()
+      const tok = kasirSession?.token || adminSession?.token || ''
       const r = await fetch('/api/shifts/active', { headers: tok ? { Authorization: tok } : {} })
       if (!r.ok) return []
       const d = await r.json()
       return Array.isArray(d) ? d : []
     },
-    enabled: isAuthenticated,
+    enabled: hasAnySession,
     refetchInterval: 30000,
     retry: false,
   })
@@ -62,17 +65,18 @@ export const PortalScreen: React.FC = () => {
     return () => clearInterval(timer)
   }, [])
 
-  const handleLogout = async () => {
+  const handleLogout = async (scope: AuthScope) => {
+    const label = scope === 'admin' ? 'Administrator' : 'Kasir'
     const confirmed = await showConfirmAlert({
-      title: 'Konfirmasi Logout',
-      text: 'Keluar dari sesi portal login?',
+      title: `Konfirmasi Logout ${label}`,
+      text: `Keluar dari sesi ${label}? Sesi lainnya tidak terganggu.`,
       confirmButtonText: 'Ya, Keluar',
       cancelButtonText: 'Batal',
       icon: 'question',
     })
     if (confirmed) {
-      await logoutUser()
-      logout()
+      await logoutUser(scope)
+      logout(scope)
     }
   }
 
@@ -86,26 +90,50 @@ export const PortalScreen: React.FC = () => {
       {/* Main Container */}
       <div className="max-w-6xl w-full mx-auto relative z-10 my-auto py-8">
         {/* Top User Status Bar */}
-        <div className="flex justify-end mb-4">
-          {isAuthenticated && user ? (
-            <div className="flex items-center gap-2.5 bg-slate-900/80 border border-[#d4af37]/30 px-3.5 py-1.5 rounded-full text-xs backdrop-blur-md">
+        <div className="flex flex-wrap justify-end gap-2 mb-4">
+          {adminSession && (
+            <div className="flex items-center gap-2 bg-slate-900/80 border border-[#8b1538]/50 px-3.5 py-1.5 rounded-full text-xs backdrop-blur-md">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <div className="flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-[#d4af37]" />
-                <span className="text-slate-300 font-medium">{user.displayName || user.username}</span>
-                <span className="text-[10px] bg-white/10 px-1.5 py-0.5 rounded text-slate-400 uppercase font-bold">
-                  {user.role}
+                <User className="w-3.5 h-3.5 text-rose-400" />
+                <span className="text-slate-300 font-medium">
+                  {adminSession.user.displayName || adminSession.user.username}
+                </span>
+                <span className="text-[10px] bg-[#8b1538]/30 px-1.5 py-0.5 rounded text-rose-300 uppercase font-bold">
+                  ADMIN
                 </span>
               </div>
               <button
-                onClick={handleLogout}
-                title="Keluar"
+                onClick={() => handleLogout('admin')}
+                title="Logout Admin"
                 className="ml-1 p-1 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
-          ) : (
+          )}
+          {kasirSession && (
+            <div className="flex items-center gap-2 bg-slate-900/80 border border-[#d4af37]/40 px-3.5 py-1.5 rounded-full text-xs backdrop-blur-md">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <div className="flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#d4af37]" />
+                <span className="text-slate-300 font-medium">
+                  {kasirSession.user.displayName || kasirSession.user.username}
+                </span>
+                <span className="text-[10px] bg-[#d4af37]/20 px-1.5 py-0.5 rounded text-[#d4af37] uppercase font-bold">
+                  KASIR
+                </span>
+              </div>
+              <button
+                onClick={() => handleLogout('kasir')}
+                title="Logout Kasir"
+                className="ml-1 p-1 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          {!hasAnySession && (
             <Link
               to="/login"
               className="flex items-center gap-2 bg-slate-900/80 hover:bg-[#8b1538]/30 border border-slate-700 hover:border-[#8b1538] px-4 py-1.5 rounded-full text-xs font-bold text-slate-300 hover:text-white transition-all backdrop-blur-md"
@@ -284,7 +312,7 @@ export const PortalScreen: React.FC = () => {
             <div className="flex items-center gap-2 text-slate-400">
               <Sparkles className="w-4 h-4 text-[#d4af37]" />
               <span>
-                {isAuthenticated ? (
+                {hasAnySession ? (
                   <>Shift Aktif: <strong className="text-slate-200">{activeShifts.length}</strong></>
                 ) : (
                   <>Dual-Screen: <strong className="text-slate-200">WebSocket Ready</strong></>
