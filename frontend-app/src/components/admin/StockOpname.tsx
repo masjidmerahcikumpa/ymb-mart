@@ -6,6 +6,7 @@ import {
   fetchStockOpnameSession,
   submitStockOpname,
   applyStockOpname,
+  fetchSettings,
 } from '@/services/api'
 import type { StockOpnameSession, StockOpnameItem } from '@/types/admin'
 import { showSuccessAlert, showErrorAlert, showConfirmAlert } from '@/utils/alert'
@@ -18,7 +19,18 @@ import {
   Save,
   AlertCircle,
   X,
+  Printer,
+  CheckCheck,
 } from 'lucide-react'
+
+function escHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
 
 export const StockOpname: React.FC = () => {
   const queryClient = useQueryClient()
@@ -109,11 +121,249 @@ export const StockOpname: React.FC = () => {
   }
 
   const handleCountChange = (productId: number, val: string) => {
-    const num = val === '' ? '' : parseInt(val, 10)
+    const digits = val.replace(/\D/g, '')
+    if (!digits) {
+      setCountedMap((prev) => ({ ...prev, [productId]: '' }))
+      return
+    }
+    const num = parseInt(digits, 10)
     setCountedMap((prev) => ({
       ...prev,
-      [productId]: isNaN(num as number) ? '' : num,
+      [productId]: Number.isFinite(num) && num >= 0 ? Math.min(num, 999_999_999) : '',
     }))
+  }
+
+  const handleFillUncountedWithSystem = () => {
+    const items = sessionDetail?.items || []
+    if (items.length === 0) return
+    setCountedMap((prev) => {
+      const next = { ...prev }
+      items.forEach((item: StockOpnameItem) => {
+        if (next[item.product_id] === '' || next[item.product_id] === undefined) {
+          next[item.product_id] = item.system_qty
+        }
+      })
+      return next
+    })
+  }
+
+  const handlePrintOpname = async (sessionId: number) => {
+    try {
+      const d = await fetchStockOpnameSession(sessionId)
+      const session = d.session
+      const items = d.items || []
+
+      let storeName = 'BMart'
+      let storeAddress = '-'
+      let storePhone = ''
+      try {
+        const sData = await fetchSettings(false)
+        storeName = String(sData.store_name || storeName)
+        storeAddress = String(sData.store_address || storeAddress)
+        storePhone = String(sData.store_phone || '')
+      } catch {
+        // Fallback to default store metadata if settings fail offline
+      }
+
+      const totalItems = items.length
+      const countedItems = items.filter((i) => i.physical_qty !== null && i.physical_qty !== undefined).length
+      const uncountedItems = totalItems - countedItems
+      const matchItems = items.filter(
+        (i) => i.physical_qty !== null && i.physical_qty !== undefined && i.difference === 0
+      ).length
+      const diffMinusItems = items.filter(
+        (i) => i.physical_qty !== null && i.physical_qty !== undefined && (i.difference ?? 0) < 0
+      ).length
+      const diffPlusItems = items.filter(
+        (i) => i.physical_qty !== null && i.physical_qty !== undefined && (i.difference ?? 0) > 0
+      ).length
+
+      const sumSystem = items.reduce((a, b) => a + (b.system_qty || 0), 0)
+      const sumPhysical = items.reduce(
+        (a, b) => a + (b.physical_qty !== null && b.physical_qty !== undefined ? b.physical_qty : 0),
+        0
+      )
+      const sumDiff = items.reduce(
+        (a, b) => a + (b.difference !== null && b.difference !== undefined ? b.difference : 0),
+        0
+      )
+
+      const opDate = session.opname_date || (session.created_at ? session.created_at.slice(0, 10) : '-')
+      const isClosed = session.status === 'closed'
+      const statusLabel = isClosed ? 'SELESAI (CLOSED)' : 'TERBUKA (OPEN)'
+
+      const rowsHtml = items
+        .map((item, idx) => {
+          let diffText = '-'
+          let diffClass = ''
+          let statusBadge = '<span class="badge badge-gray">Belum Cek</span>'
+
+          if (item.physical_qty !== null && item.physical_qty !== undefined) {
+            const diff = item.difference ?? item.physical_qty - item.system_qty
+            if (diff === 0) {
+              diffText = '0'
+              diffClass = 'diff-zero'
+              statusBadge = '<span class="badge badge-green">Cocok</span>'
+            } else if (diff > 0) {
+              diffText = `+${diff}`
+              diffClass = 'diff-plus'
+              statusBadge = '<span class="badge badge-blue">Lebih</span>'
+            } else {
+              diffText = String(diff)
+              diffClass = 'diff-minus'
+              statusBadge = '<span class="badge badge-red">Kurang</span>'
+            }
+          }
+
+          const physQty =
+            item.physical_qty !== null && item.physical_qty !== undefined
+              ? String(item.physical_qty)
+              : '<span style="color:#94a3b8;font-style:italic">-</span>'
+          return `<tr>
+            <td class="text-center">${idx + 1}</td>
+            <td class="font-mono">${escHtml(item.barcode || '-')}</td>
+            <td class="font-mono">${escHtml(item.product_sku || item.sku || '-')}</td>
+            <td style="font-weight:600">${escHtml(item.product_name || item.name || '-')}</td>
+            <td>${escHtml(item.category || '-')}</td>
+            <td class="text-right font-mono">${item.system_qty}</td>
+            <td class="text-right font-mono">${physQty}</td>
+            <td class="text-right font-mono ${diffClass}"><b>${diffText}</b></td>
+            <td class="text-center">${statusBadge}</td>
+          </tr>`
+        })
+        .join('')
+
+      const printHtml = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Laporan Stock Opname - Sesi #${session.id}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px; font-size: 11.5px; }
+    .no-print { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; max-width: 1050px; margin-left: auto; margin-right: auto; }
+    .btn-action { padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px; border: none; }
+    .btn-print { background: #8b1538; color: #fff; }
+    .btn-close { background: #e2e8f0; color: #334155; }
+    .report-card { max-width: 1050px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px 28px; }
+    .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
+    .store-name { font-size: 20px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px; }
+    .store-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+    .doc-title { font-size: 15px; font-weight: 700; color: #1e293b; margin-top: 10px; letter-spacing: 0.5px; }
+    .meta-box { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 11.5px; }
+    .meta-row b { color: #475569; display: inline-block; min-width: 105px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 16px; }
+    .sum-box { border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; text-align: center; background: #fff; }
+    .sum-title { font-size: 10px; color: #64748b; text-transform: uppercase; font-weight: 600; }
+    .sum-val { font-size: 16px; font-weight: 700; margin-top: 2px; }
+    .c-green { color: #16a34a; }
+    .c-red { color: #dc2626; }
+    .c-blue { color: #2563eb; }
+    table.data-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 11px; }
+    table.data-table th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 6px; font-weight: 700; color: #334155; }
+    table.data-table td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: middle; }
+    table.data-table tfoot td { background: #f8fafc; font-weight: 700; border: 1px solid #cbd5e1; padding: 6px; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .font-mono { font-family: monospace; }
+    .diff-plus { color: #2563eb; }
+    .diff-minus { color: #dc2626; }
+    .diff-zero { color: #16a34a; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+    .badge-green { background: #dcfce7; color: #15803d; }
+    .badge-red { background: #fee2e2; color: #b91c1c; }
+    .badge-blue { background: #dbeafe; color: #1d4ed8; }
+    .badge-gray { background: #f1f5f9; color: #64748b; }
+    .signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 28px; text-align: center; }
+    .sig-role { font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 55px; }
+    .sig-line { font-size: 11px; font-weight: 700; color: #1e293b; border-bottom: 1px solid #64748b; display: inline-block; min-width: 150px; padding-bottom: 3px; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .no-print { display: none !important; }
+      .report-card { border: none; padding: 0; max-width: 100%; }
+      @page { size: A4 landscape; margin: 10mm; }
+      table.data-table th { background: #e2e8f0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sum-box, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button class="btn-action btn-print" onclick="window.print()">Cetak Dokumen</button>
+    <button class="btn-action btn-close" onclick="window.close()">Tutup</button>
+  </div>
+  <div class="report-card">
+    <div class="header">
+      <div class="store-name">${escHtml(storeName)}</div>
+      <div class="store-sub">${escHtml(storeAddress)}${storePhone ? ' • Telp: ' + escHtml(storePhone) : ''}</div>
+      <div class="doc-title">LAPORAN HASIL STOCK OPNAME</div>
+    </div>
+    <div class="meta-box">
+      <div class="meta-row"><b>No. Sesi:</b> #${session.id}</div>
+      <div class="meta-row"><b>Tgl Opname:</b> ${escHtml(opDate)}</div>
+      <div class="meta-row"><b>Status Sesi:</b> ${statusLabel}</div>
+      <div class="meta-row"><b>Petugas Buat:</b> ${escHtml(session.created_by || '-')}</div>
+      <div class="meta-row"><b>Waktu Buat:</b> ${escHtml(session.created_at || '-')}</div>
+      <div class="meta-row"><b>Selesai:</b> ${escHtml(session.closed_at || (isClosed ? 'Selesai' : 'Belum Ditutup'))}</div>
+      <div class="meta-row" style="grid-column: span 3"><b>Catatan:</b> ${escHtml(session.notes || '-')}</div>
+    </div>
+    <div class="summary-grid">
+      <div class="sum-box"><div class="sum-title">Total Produk</div><div class="sum-val">${totalItems}</div></div>
+      <div class="sum-box"><div class="sum-title">Sudah Dicek</div><div class="sum-val c-blue">${countedItems}</div></div>
+      <div class="sum-box"><div class="sum-title">Belum Dicek</div><div class="sum-val" style="color:#64748b">${uncountedItems}</div></div>
+      <div class="sum-box"><div class="sum-title">Stok Cocok</div><div class="sum-val c-green">${matchItems}</div></div>
+      <div class="sum-box"><div class="sum-title">Selisih Kurang (-)</div><div class="sum-val c-red">${diffMinusItems}</div></div>
+      <div class="sum-box"><div class="sum-title">Selisih Lebih (+)</div><div class="sum-val c-blue">${diffPlusItems}</div></div>
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:30px" class="text-center">No</th>
+          <th style="width:110px">Barcode</th>
+          <th style="width:90px">SKU</th>
+          <th>Nama Produk</th>
+          <th style="width:90px">Kategori</th>
+          <th style="width:70px" class="text-right">Sistem</th>
+          <th style="width:70px" class="text-right">Fisik</th>
+          <th style="width:70px" class="text-right">Selisih</th>
+          <th style="width:75px" class="text-center">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>
+        <tr>
+          <td colspan="5" class="text-right"><b>TOTAL:</b></td>
+          <td class="text-right font-mono"><b>${sumSystem}</b></td>
+          <td class="text-right font-mono"><b>${sumPhysical}</b></td>
+          <td class="text-right font-mono ${sumDiff > 0 ? 'diff-plus' : sumDiff < 0 ? 'diff-minus' : 'diff-zero'}"><b>${sumDiff > 0 ? '+' + sumDiff : sumDiff}</b></td>
+          <td class="text-center"><b>${matchItems}/${totalItems} Cocok</b></td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="signatures">
+      <div><div class="sig-role">Petugas Opname / Penghitung</div><div class="sig-line">${escHtml(session.created_by || 'Petugas')}</div></div>
+      <div><div class="sig-role">Kepala Gudang / Checker</div><div class="sig-line">&nbsp;</div></div>
+      <div><div class="sig-role">Penanggung Jawab / Manajer</div><div class="sig-line">&nbsp;</div></div>
+    </div>
+  </div>
+</body>
+</html>`
+
+      const win = window.open('', '_blank', 'width=1120,height=780')
+      if (!win) {
+        showErrorAlert('Popup Diblokir', 'Izinkan popup di browser untuk mencetak laporan stock opname.')
+        return
+      }
+      win.document.open()
+      win.document.write(printHtml)
+      win.document.close()
+    } catch (err) {
+      showErrorAlert(
+        'Gagal Memuat Laporan',
+        err instanceof Error ? err.message : 'Gagal menyiapkan laporan stock opname.'
+      )
+    }
   }
 
   const handleSaveDraft = () => {
@@ -132,6 +382,17 @@ export const StockOpname: React.FC = () => {
 
   const handleApplyFinal = async () => {
     if (!activeSessionId) return
+    const allItems = sessionDetail?.items || []
+    const uncountedCount = allItems.filter(
+      (item: StockOpnameItem) => countedMap[item.product_id] === '' || countedMap[item.product_id] === undefined
+    ).length
+    if (uncountedCount > 0) {
+      showErrorAlert(
+        'Opname Belum Lengkap',
+        `Masih ada ${uncountedCount} produk yang belum diisi stok fisiknya. Lengkapi hitungan atau klik "Samakan Kosong = Sistem" terlebih dahulu.`
+      )
+      return
+    }
     const confirmed = await showConfirmAlert({
       title: 'Terapkan Hasil Opname?',
       text: 'PERINGATAN: Stok semua produk di toko akan disesuaikan dengan stok fisik yang dihitung. Tindakan ini tidak dapat dibatalkan.',
@@ -175,6 +436,9 @@ export const StockOpname: React.FC = () => {
   // ================= VIEW: DETAIL SESI AKTIF =================
   if (activeSessionId) {
     const isSessionOpen = sessionDetail?.session?.status === 'open'
+    const uncountedCount = (sessionDetail?.items || []).filter(
+      (item: StockOpnameItem) => countedMap[item.product_id] === '' || countedMap[item.product_id] === undefined
+    ).length
 
     return (
       <div className="space-y-4">
@@ -206,13 +470,32 @@ export const StockOpname: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handlePrintOpname(activeSessionId)}
+              className="flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Printer className="w-4 h-4 text-slate-600" />
+              <span>Cetak Laporan</span>
+            </button>
+            {isSessionOpen && uncountedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleFillUncountedWithSystem}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                title="Isi otomatis semua produk yang belum dihitung dengan nilai stok sistem"
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>Samakan Kosong = Sistem ({uncountedCount})</span>
+              </button>
+            )}
             {isSessionOpen && (
               <>
                 <button
                   onClick={handleSaveDraft}
                   disabled={submitMutation.isPending}
-                  className="flex items-center gap-1.5 px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                 >
                   <Save className="w-4 h-4 text-slate-500" />
                   <span>{submitMutation.isPending ? 'Menyimpan...' : 'Simpan Hitungan'}</span>
@@ -220,7 +503,7 @@ export const StockOpname: React.FC = () => {
                 <button
                   onClick={handleApplyFinal}
                   disabled={applyMutation.isPending}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+                  className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{applyMutation.isPending ? 'Menerapkan...' : 'Terapkan Stok ke Toko'}</span>
@@ -298,10 +581,10 @@ export const StockOpname: React.FC = () => {
                         <td className="py-3 px-3 text-center">
                           {isSessionOpen ? (
                             <input
-                              type="number"
-                              min={0}
+                              type="text"
+                              inputMode="numeric"
                               placeholder="-"
-                              value={currentCount === undefined ? '' : currentCount}
+                              value={currentCount === undefined || currentCount === '' ? '' : String(currentCount)}
                               onChange={(e) => handleCountChange(item.product_id, e.target.value)}
                               className="w-20 text-center py-1.5 px-2 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
                             />
@@ -423,12 +706,23 @@ export const StockOpname: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <button
-                          onClick={() => setActiveSessionId(s.id)}
-                          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold transition-colors"
-                        >
-                          {isOpen ? 'Input Hitungan →' : 'Lihat Hasil →'}
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handlePrintOpname(s.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                            title="Cetak Laporan Stock Opname"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Cetak</span>
+                          </button>
+                          <button
+                            onClick={() => setActiveSessionId(s.id)}
+                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            {isOpen ? 'Input Hitungan →' : 'Lihat Hasil →'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )

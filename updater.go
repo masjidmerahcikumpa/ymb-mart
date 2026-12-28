@@ -25,20 +25,108 @@ import (
 var AppVersion = "2.3.3"
 
 const (
-	defaultUpdateManifestURL = "https://github.com/masjidmerahcikumpa/ymb-mart/releases/latest/download/version.json"
-	maxUpdateDownloadBytes   = 200 * 1024 * 1024
+	defaultUpdateManifestURL  = "https://github.com/masjidmerahcikumpa/ymb-mart/releases/latest/download/version.json"
+	maxUpdateDownloadBytes    = 200 * 1024 * 1024
+	maxUpdateDownloadAttempts = 4
+	updateIdleReadTimeout     = 45 * time.Second
 )
 
 var (
-	updateManifestURL        = defaultUpdateManifestURL
-	minUpdateBinarySize int64 = 5 * 1024 * 1024
-	updateMu            sync.Mutex
-	updateInProgress    bool
-	skipRestartForTest  bool
-	restartInProgress   atomic.Bool
-	restartDone         = make(chan struct{})
-	restartDoneOnce     sync.Once
+	updateManifestURL           = defaultUpdateManifestURL
+	minUpdateBinarySize   int64 = 5 * 1024 * 1024
+	updateMu              sync.Mutex
+	updateInProgress      bool
+	updateStage           = "idle"
+	updateDownloadedBytes atomic.Int64
+	updateTotalBytes      atomic.Int64
+	updateAttempt         atomic.Int32
+	skipRestartForTest    bool
+	restartInProgress     atomic.Bool
+	restartDone           = make(chan struct{})
+	restartDoneOnce       sync.Once
 )
+
+func setUpdateStage(stage string) {
+	updateMu.Lock()
+	updateStage = stage
+	updateMu.Unlock()
+}
+
+func handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
+	updateMu.Lock()
+	inProgress := updateInProgress
+	stage := updateStage
+	updateMu.Unlock()
+
+	downloaded := updateDownloadedBytes.Load()
+	total := updateTotalBytes.Load()
+	attempt := int(updateAttempt.Load())
+	percent := 0
+	if total > 0 {
+		percent = int((downloaded * 100) / total)
+		if percent > 100 {
+			percent = 100
+		}
+		if percent < 0 {
+			percent = 0
+		}
+	}
+
+	jsonResponse(w, map[string]interface{}{
+		"in_progress":      inProgress,
+		"stage":            stage,
+		"downloaded_bytes": downloaded,
+		"total_bytes":      total,
+		"percent":          percent,
+		"attempt":          attempt,
+		"max_attempts":     maxUpdateDownloadAttempts,
+	}, 200)
+}
+
+type idleTimeoutConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *idleTimeoutConn) Read(p []byte) (int, error) {
+	if c.timeout > 0 {
+		_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	}
+	return c.Conn.Read(p)
+}
+
+func newUpdateDownloadClient(manifestURL string) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   20 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &idleTimeoutConn{Conn: conn, timeout: updateIdleReadTimeout}, nil
+		},
+		TLSHandshakeTimeout:   20 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   0,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("terlalu banyak redirect")
+			}
+			if !isAllowedUpdateHost(req.URL.String(), manifestURL) {
+				return fmt.Errorf("host redirect tidak diizinkan: %s", req.URL.Hostname())
+			}
+			return nil
+		},
+	}
+}
 
 // ReleaseManifest describes the latest release artifact hosted on GitHub Releases.
 type ReleaseManifest struct {
@@ -350,7 +438,7 @@ func handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dlCtx, dlCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	dlCtx, dlCancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer dlCancel()
 
 	if err := executeSelfUpdate(dlCtx, exePath, runtime.GOARCH); err != nil {
@@ -383,6 +471,7 @@ func executeSelfUpdate(ctx context.Context, exePath string, expectedArch string)
 		if !keepLock {
 			updateMu.Lock()
 			updateInProgress = false
+			updateStage = "idle"
 			updateMu.Unlock()
 		}
 	}()
@@ -450,6 +539,7 @@ func executeSelfUpdate(ctx context.Context, exePath string, expectedArch string)
 
 	if !skipRestartForTest {
 		keepLock = true
+		setUpdateStage("restarting")
 	}
 	return nil
 }
@@ -459,49 +549,157 @@ func downloadAndVerifyBinary(ctx context.Context, manifest *ReleaseManifest, des
 		return fmt.Errorf("ukuran file pada manifest tidak valid")
 	}
 	manifestURL := getEffectiveManifestURL()
-	req, err := http.NewRequestWithContext(ctx, "GET", manifest.DownloadURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "BMart-Updater/"+normalizeVersion(AppVersion))
+	client := newUpdateDownloadClient(manifestURL)
+	defer client.CloseIdleConnections()
 
-	client := newUpdateHTTPClient(180*time.Second, manifestURL)
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("gagal mengunduh file pembaruan: %w", err)
-	}
-	defer resp.Body.Close()
+	updateTotalBytes.Store(manifest.Size)
+	updateDownloadedBytes.Store(0)
+	setUpdateStage("downloading")
 
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unduhan pembaruan gagal (HTTP %d)", resp.StatusCode)
+	var lastErr error
+	var downloaded int64
+	buf := make([]byte, 32*1024)
+
+	for attempt := 1; attempt <= maxUpdateDownloadAttempts; attempt++ {
+		updateAttempt.Store(int32(attempt))
+
+		var offset int64
+		if fi, statErr := os.Stat(destPath); statErr == nil && fi.Size() > 0 && fi.Size() < manifest.Size {
+			offset = fi.Size()
+		} else {
+			_ = os.Remove(destPath)
+			offset = 0
+		}
+		updateDownloadedBytes.Store(offset)
+
+		req, err := http.NewRequestWithContext(ctx, "GET", manifest.DownloadURL, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", "BMart-Updater/"+normalizeVersion(AppVersion))
+		if offset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("gagal mengunduh file pembaruan: %w", err)
+			if ctx.Err() != nil || attempt == maxUpdateDownloadAttempts {
+				break
+			}
+			time.Sleep(time.Duration(attempt) * time.Second)
+			continue
+		}
+
+		var out *os.File
+		var openErr error
+		switch resp.StatusCode {
+		case http.StatusPartialContent:
+			if offset > 0 {
+				out, openErr = os.OpenFile(destPath, os.O_WRONLY|os.O_APPEND, 0755)
+			} else {
+				out, openErr = os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+			}
+		case http.StatusOK:
+			offset = 0
+			updateDownloadedBytes.Store(0)
+			out, openErr = os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+		default:
+			status := resp.StatusCode
+			_ = resp.Body.Close()
+			lastErr = fmt.Errorf("unduhan pembaruan gagal (HTTP %d)", status)
+			if status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusRequestTimeout {
+				return lastErr
+			}
+			if ctx.Err() != nil || attempt == maxUpdateDownloadAttempts {
+				return lastErr
+			}
+			time.Sleep(time.Duration(attempt) * time.Second)
+			continue
+		}
+		if openErr != nil {
+			_ = resp.Body.Close()
+			return fmt.Errorf("gagal membuat file sementara pembaruan: %w", openErr)
+		}
+
+		var readErr error
+		for {
+			if offset > maxUpdateDownloadBytes {
+				readErr = fmt.Errorf("ukuran file pembaruan melebihi batas aman")
+				break
+			}
+			n, rErr := resp.Body.Read(buf)
+			if n > 0 {
+				wn, wErr := out.Write(buf[:n])
+				if wErr != nil {
+					readErr = fmt.Errorf("gagal menulis file pembaruan: %w", wErr)
+					break
+				}
+				if wn != n {
+					readErr = io.ErrShortWrite
+					break
+				}
+				offset += int64(wn)
+				updateDownloadedBytes.Store(offset)
+			}
+			if rErr != nil {
+				if rErr == io.EOF {
+					break
+				}
+				readErr = fmt.Errorf("gagal menulis file pembaruan: %w", rErr)
+				break
+			}
+		}
+
+		closeErr := out.Close()
+		_ = resp.Body.Close()
+
+		if closeErr != nil && readErr == nil {
+			readErr = fmt.Errorf("gagal menutup file pembaruan: %w", closeErr)
+		}
+		if readErr == nil {
+			if offset == manifest.Size {
+				downloaded = offset
+				lastErr = nil
+				break
+			}
+			if offset > manifest.Size {
+				return fmt.Errorf("ukuran file tidak sesuai manifest (unduh %d, seharusnya %d bytes)", offset, manifest.Size)
+			}
+			lastErr = fmt.Errorf("unduhan terputus sebelum selesai (%d/%d bytes)", offset, manifest.Size)
+		} else {
+			lastErr = readErr
+		}
+
+		if ctx.Err() != nil || attempt == maxUpdateDownloadAttempts {
+			break
+		}
+		time.Sleep(time.Duration(attempt) * time.Second)
 	}
 
-	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-	if err != nil {
-		return fmt.Errorf("gagal membuat file sementara pembaruan: %w", err)
+	if lastErr != nil {
+		return lastErr
 	}
-
-	hasher := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(out, hasher), io.LimitReader(resp.Body, maxUpdateDownloadBytes+1))
-	closeErr := out.Close()
-
-	if copyErr != nil {
-		return fmt.Errorf("gagal menulis file pembaruan: %w", copyErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("gagal menutup file pembaruan: %w", closeErr)
-	}
-	if written > maxUpdateDownloadBytes {
+	if downloaded > maxUpdateDownloadBytes {
 		return fmt.Errorf("ukuran file pembaruan melebihi batas aman")
 	}
-	if written < minUpdateBinarySize {
-		return fmt.Errorf("ukuran file pembaruan tidak valid (%d bytes)", written)
+	if downloaded < minUpdateBinarySize {
+		return fmt.Errorf("ukuran file pembaruan tidak valid (%d bytes)", downloaded)
 	}
-	if manifest.Size <= 0 {
-		return fmt.Errorf("ukuran file pada manifest tidak valid")
+	if downloaded != manifest.Size {
+		return fmt.Errorf("ukuran file tidak sesuai manifest (unduh %d, seharusnya %d bytes)", downloaded, manifest.Size)
 	}
-	if written != manifest.Size {
-		return fmt.Errorf("ukuran file tidak sesuai manifest (unduh %d, seharusnya %d bytes)", written, manifest.Size)
+
+	setUpdateStage("verifying")
+	f, err := os.Open(destPath)
+	if err != nil {
+		return fmt.Errorf("gagal membaca file pembaruan untuk verifikasi: %w", err)
+	}
+	hasher := sha256.New()
+	_, hashErr := io.Copy(hasher, f)
+	_ = f.Close()
+	if hashErr != nil {
+		return fmt.Errorf("gagal menghitung checksum SHA256: %w", hashErr)
 	}
 
 	actualHash := hex.EncodeToString(hasher.Sum(nil))

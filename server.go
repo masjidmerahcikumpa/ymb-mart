@@ -286,6 +286,7 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/api/sync/trigger", requireMethod("POST", requireAuthHandler(requireCSRF(handleTriggerSync))))
 	mux.HandleFunc("/api/system/update-check", adminOnly(handleCheckUpdate))
 	mux.HandleFunc("/api/system/update-apply", requireMethod("POST", adminOnly(requireCSRF(handleApplyUpdate))))
+	mux.HandleFunc("/api/system/update-progress", requireMethod("GET", adminOnly(handleUpdateProgress)))
 	mux.HandleFunc("/api/ws-broadcast", requireMethod("POST", handleWSBroadcast))
 	mux.HandleFunc("/api/customer-display/state", requireMethod("GET", handleGetCustomerDisplayState))
 	mux.HandleFunc("/ws", handleWebSocket)

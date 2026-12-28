@@ -849,6 +849,20 @@ export async function applyAppUpdate(): Promise<{ status: string; message: strin
   })
 }
 
+export interface AppUpdateProgress {
+  in_progress: boolean
+  stage: 'idle' | 'downloading' | 'verifying' | 'restarting' | string
+  downloaded_bytes: number
+  total_bytes: number
+  percent: number
+  attempt: number
+  max_attempts: number
+}
+
+export async function fetchAppUpdateProgress(): Promise<AppUpdateProgress> {
+  return request<AppUpdateProgress>('/api/system/update-progress')
+}
+
 // === Online Orders (Mobile App Integration) ===
 export interface OnlineOrderItem {
   product_id: number

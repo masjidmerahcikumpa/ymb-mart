@@ -9,6 +9,7 @@ import {
   uploadRestore,
   checkAppUpdate,
   applyAppUpdate,
+  fetchAppUpdateProgress,
 } from '@/services/api'
 import Swal, { showConfirmAlert, showErrorAlert, showSuccessAlert } from '@/utils/alert'
 import {
@@ -281,8 +282,43 @@ export const SystemSettings: React.FC = () => {
       },
     })
 
+    let progressTimer: ReturnType<typeof setInterval> | null = null
+    const stopProgressPolling = () => {
+      if (progressTimer !== null) {
+        clearInterval(progressTimer)
+        progressTimer = null
+      }
+    }
+
     try {
+      progressTimer = setInterval(async () => {
+        try {
+          const prog = await fetchAppUpdateProgress()
+          if (prog.stage === 'verifying') {
+            Swal.update({
+              html: 'Memverifikasi keamanan file (SHA256 & tanda tangan Windows PE)...',
+            })
+          } else if (prog.stage === 'restarting') {
+            Swal.update({
+              title: 'Memulai Ulang Server...',
+              html: 'File terverifikasi. Menunggu server POS aktif kembali...',
+            })
+          } else if (prog.stage === 'downloading') {
+            const dlMB = (prog.downloaded_bytes / 1024 / 1024).toFixed(1)
+            const totMB = prog.total_bytes > 0 ? (prog.total_bytes / 1024 / 1024).toFixed(1) : '?'
+            const attemptTxt =
+              prog.attempt > 1 ? ` • Coba ulang ${prog.attempt}/${prog.max_attempts}` : ''
+            Swal.update({
+              html: `Mengunduh: <b>${dlMB} MB / ${totMB} MB (${prog.percent}%)</b>${attemptTxt}<br/><span style="font-size:12px;color:#64748b">Otomatis melanjutkan jika koneksi sempat putus. Jangan tutup aplikasi.</span>`,
+            })
+          }
+        } catch {
+          // ignore transient poll errors while server restarts
+        }
+      }, 800)
+
       await applyAppUpdate()
+      stopProgressPolling()
       Swal.update({
         title: 'Memulai Ulang Server...',
         html: 'File terverifikasi. Menunggu server POS aktif kembali...',
@@ -328,6 +364,7 @@ export const SystemSettings: React.FC = () => {
         err instanceof Error ? err.message : 'Terjadi kesalahan saat mengunduh pembaruan.'
       )
     } finally {
+      stopProgressPolling()
       setIsApplyingUpdate(false)
     }
   }

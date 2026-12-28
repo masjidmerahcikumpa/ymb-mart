@@ -298,6 +298,83 @@ func TestRestartSynchronizationBlocksUntilDone(t *testing.T) {
 	}
 }
 
+func TestDownloadAndVerifyBinary_ResumesWithRange(t *testing.T) {
+	origManifestURL := updateManifestURL
+	origMinSize := minUpdateBinarySize
+	defer func() {
+		updateManifestURL = origManifestURL
+		minUpdateBinarySize = origMinSize
+		updateDownloadedBytes.Store(0)
+		updateTotalBytes.Store(0)
+		updateAttempt.Store(0)
+		setUpdateStage("idle")
+	}()
+
+	minUpdateBinarySize = 128
+	fullPE := makeSyntheticPE(0x8664, 1024)
+	copy(fullPE[512:], []byte("SECOND_HALF_RESUME_OK"))
+	sum := sha256.Sum256(fullPE)
+	expectedHash := hex.EncodeToString(sum[:])
+
+	var reqCount int
+	var sawRange bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqCount++
+		if reqCount == 1 {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Errorf("ResponseWriter does not support Hijacker")
+				http.Error(w, "no hijack", 500)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Errorf("Hijack failed: %v", err)
+				return
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n")
+			_, _ = rw.Write(fullPE[:512])
+			_ = rw.Flush()
+			_ = conn.Close()
+			return
+		}
+		if r.Header.Get("Range") == "bytes=512-" {
+			sawRange = true
+			w.Header().Set("Content-Range", "bytes 512-1023/1024")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(fullPE[512:])
+			return
+		}
+		http.Error(w, "unexpected range header: "+r.Header.Get("Range"), 400)
+	}))
+	defer srv.Close()
+
+	updateManifestURL = srv.URL + "/version.json"
+	manifest := &ReleaseManifest{
+		Version:     "2.3.99",
+		Tag:         "v2.3.99",
+		AssetName:   "ymb-mart.exe",
+		DownloadURL: srv.URL + "/ymb-mart.exe",
+		SHA256:      expectedHash,
+		Size:        int64(len(fullPE)),
+	}
+
+	destPath := filepath.Join(t.TempDir(), "ymb-mart.exe.new")
+	if err := downloadAndVerifyBinary(context.Background(), manifest, destPath, expectedHash, "amd64"); err != nil {
+		t.Fatalf("expected resumed download to succeed, got: %v", err)
+	}
+	if reqCount != 2 || !sawRange {
+		t.Fatalf("expected 2 requests with Range: bytes=512-, got reqCount=%d sawRange=%v", reqCount, sawRange)
+	}
+	gotBytes, err := os.ReadFile(destPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotBytes) != len(fullPE) || !strings.Contains(string(gotBytes), "SECOND_HALF_RESUME_OK") {
+		t.Fatalf("unexpected resumed file content, len=%d", len(gotBytes))
+	}
+}
+
 func srvURLPlaceholder(host string) string {
 	return "http://" + host + "/ymb-mart.exe"
 }
