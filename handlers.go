@@ -619,9 +619,13 @@ func handleToggleUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if role == "admin" && username == "admin" {
-		jsonResponse(w, map[string]string{"error": "Akun Admin Utama tidak boleh dinonaktifkan"}, 400)
-		return
+	if role == "admin" && currentActive == 1 {
+		var activeAdminCount int
+		_ = db.QueryRow("SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1").Scan(&activeAdminCount)
+		if activeAdminCount <= 1 {
+			jsonResponse(w, map[string]string{"error": "Akun Admin aktif terakhir tidak boleh dinonaktifkan"}, 400)
+			return
+		}
 	}
 
 	newActive := 1
@@ -737,6 +741,149 @@ func handleResetUserPIN(w http.ResponseWriter, r *http.Request) {
 		"status":  "ok",
 		"id":      id,
 		"message": fmt.Sprintf("PIN kasir %s berhasil direset ke default (123456). Kasir wajib menggantinya saat login berikutnya.", username),
+	}, 200)
+}
+
+var usernameFormatRegex = regexp.MustCompile(`^[a-z0-9._-]{2,32}$`)
+
+func handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "PUT" {
+		jsonResponse(w, map[string]string{"error": "Method not allowed"}, 405)
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 3 || parts[0] != "api" || parts[1] != "users" {
+		jsonResponse(w, map[string]string{"error": "Invalid URL path"}, 400)
+		return
+	}
+	id, err := strconv.Atoi(parts[2])
+	if err != nil || id <= 0 {
+		jsonResponse(w, map[string]string{"error": "ID pengguna tidak valid"}, 400)
+		return
+	}
+
+	var req struct {
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]string{"error": "Format data tidak valid"}, 400)
+		return
+	}
+
+	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
+	req.DisplayName = strings.TrimSpace(req.DisplayName)
+
+	if req.Username == "" {
+		jsonResponse(w, map[string]string{"error": "Username / ID login wajib diisi"}, 400)
+		return
+	}
+	if !usernameFormatRegex.MatchString(req.Username) {
+		jsonResponse(w, map[string]string{"error": "Username hanya boleh huruf kecil, angka, titik (.), strip (-), atau underscore (_) (2-32 karakter)"}, 400)
+		return
+	}
+	if req.DisplayName == "" {
+		jsonResponse(w, map[string]string{"error": "Nama lengkap wajib diisi"}, 400)
+		return
+	}
+	if len([]rune(req.DisplayName)) > 100 {
+		jsonResponse(w, map[string]string{"error": "Nama lengkap maksimal 100 karakter"}, 400)
+		return
+	}
+
+	var oldUsername, oldDisplayName, role, passwordHash string
+	var active, pwdChanged int
+	err = db.QueryRow("SELECT username, display_name, role, password, active, password_changed FROM users WHERE id = ?", id).
+		Scan(&oldUsername, &oldDisplayName, &role, &passwordHash, &active, &pwdChanged)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			jsonResponse(w, map[string]string{"error": "Pengguna tidak ditemukan"}, 404)
+		} else {
+			logError("handleUpdateUser select", err)
+			jsonResponse(w, map[string]string{"error": "Database error"}, 500)
+		}
+		return
+	}
+
+	var dupCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?) AND id != ?", req.Username, id).Scan(&dupCount); err == nil && dupCount > 0 {
+		jsonResponse(w, map[string]string{"error": "Username '" + req.Username + "' sudah digunakan akun lain"}, 400)
+		return
+	}
+
+	var existingPrev string
+	_ = db.QueryRow("SELECT COALESCE(prev_username, '') FROM users WHERE id = ?", id).Scan(&existingPrev)
+
+	syncStatus := "pending"
+	if os.Getenv("VERCEL") == "1" {
+		syncStatus = "synced"
+	}
+
+	nextPrev := existingPrev
+	if req.Username != oldUsername {
+		if existingPrev == "" {
+			nextPrev = oldUsername
+		} else if existingPrev == req.Username {
+			nextPrev = ""
+		}
+	}
+
+	_, err = db.Exec("UPDATE users SET username = ?, display_name = ?, sync_status = ? WHERE id = ?", req.Username, req.DisplayName, syncStatus, id)
+	if err != nil {
+		logError("handleUpdateUser update", err)
+		jsonResponse(w, map[string]string{"error": "Gagal memperbarui data akun"}, 500)
+		return
+	}
+
+	if os.Getenv("VERCEL") != "1" && (req.Username != oldUsername || nextPrev != existingPrev) {
+		if _, pErr := db.Exec("UPDATE users SET prev_username = ? WHERE id = ?", nextPrev, id); pErr != nil {
+			_, _ = db.Exec("ALTER TABLE users ADD COLUMN prev_username TEXT DEFAULT ''")
+			_, _ = db.Exec("UPDATE users SET prev_username = ? WHERE id = ?", nextPrev, id)
+		}
+	}
+
+	if req.Username != oldUsername {
+		updateUserSessionsUsername(oldUsername, req.Username)
+		_, _ = db.Exec("UPDATE shifts SET cashier = ? WHERE cashier = ?", req.Username, oldUsername)
+		_, _ = db.Exec("UPDATE transactions SET cashier = ? WHERE cashier = ?", req.Username, oldUsername)
+		_, _ = db.Exec("UPDATE attendance SET username = ? WHERE username = ?", req.Username, oldUsername)
+		_, _ = db.Exec("UPDATE stock_opname_sessions SET created_by = ? WHERE created_by = ?", req.Username, oldUsername)
+	}
+
+	if cloudDB != nil {
+		u := User{
+			ID:              id,
+			Username:        req.Username,
+			Password:        passwordHash,
+			DisplayName:     req.DisplayName,
+			Role:            role,
+			Active:          active,
+			PasswordChanged: pwdChanged,
+		}
+		go func(user User, prev string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if cErr := pushSingleUserToCloud(ctx, user, prev); cErr == nil {
+				if _, uErr := db.Exec("UPDATE users SET sync_status = 'synced', prev_username = '' WHERE id = ? AND username = ?", user.ID, user.Username); uErr != nil {
+					_, _ = db.Exec("UPDATE users SET sync_status = 'synced' WHERE id = ? AND username = ?", user.ID, user.Username)
+				}
+			}
+		}(u, nextPrev)
+	}
+	go TriggerSync()
+
+	adminUser := getSessionUsername(r)
+	auditLog("user_update", "user", req.Username, adminUser,
+		fmt.Sprintf("Updated user #%d (%s): username %s->%s, display_name %s->%s", id, role, oldUsername, req.Username, oldDisplayName, req.DisplayName))
+
+	jsonResponse(w, map[string]interface{}{
+		"status":       "ok",
+		"id":           id,
+		"old_username": oldUsername,
+		"username":     req.Username,
+		"display_name": req.DisplayName,
+		"role":         role,
+		"message":      "Data akun berhasil diperbarui",
 	}, 200)
 }
 
@@ -2406,7 +2553,7 @@ func handleEVoucher(w http.ResponseWriter, r *http.Request) {
 	shiftID := req.ShiftID
 	if shiftID <= 0 {
 		var sID int
-		err := db.QueryRow("SELECT id FROM shifts WHERE status='open' AND (cashier=? OR cashier='admin') ORDER BY id DESC LIMIT 1", req.Cashier).Scan(&sID)
+		err := db.QueryRow("SELECT id FROM shifts WHERE status='open' AND (cashier=? OR cashier IN (SELECT username FROM users WHERE role='admin')) ORDER BY id DESC LIMIT 1", req.Cashier).Scan(&sID)
 		if err != nil || sID <= 0 {
 			jsonResponse(w, map[string]string{"error": "Shift kasir belum dibuka. Silakan buka shift terlebih dahulu."}, 400)
 			return

@@ -171,6 +171,28 @@ export function setSessionAuth(token: string, user: StoredAuthUser, explicitScop
   cachedCSRFByScope[scope] = null
 }
 
+export function updateStoredSessionUser(
+  oldUsername: string,
+  next: { username: string; displayName: string }
+) {
+  if (typeof window === 'undefined') return
+  const scopes: AuthScope[] = ['admin', 'kasir']
+  for (const scope of scopes) {
+    const slot = getSessionSlot(scope)
+    if (slot && slot.user.username === oldUsername) {
+      const { userKey } = roleStorageKeys(scope)
+      localStorage.setItem(
+        userKey,
+        JSON.stringify({
+          ...slot.user,
+          username: next.username,
+          displayName: next.displayName,
+        })
+      )
+    }
+  }
+}
+
 export function clearSession(scope?: AuthScope) {
   const targetScope = resolveActiveAuthScope(scope)
   const { tokenKey, userKey } = roleStorageKeys(targetScope)
@@ -557,6 +579,29 @@ export async function addCashier(payload: { username: string; display_name: stri
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export async function updateUser(
+  id: number,
+  payload: { username: string; display_name: string }
+): Promise<{
+  status: string
+  id: number
+  old_username: string
+  username: string
+  display_name: string
+  role: string
+  message?: string
+}> {
+  return request(
+    `/api/users/${id}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    false,
+    'admin'
+  )
 }
 
 export async function toggleUserStatus(id: number): Promise<{ status: string; active: number }> {

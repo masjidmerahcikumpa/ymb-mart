@@ -109,6 +109,10 @@ func setupRouter() *http.ServeMux {
 		}
 	})
 	mux.HandleFunc("/api/users/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" && !strings.HasSuffix(r.URL.Path, "/toggle") && !strings.HasSuffix(r.URL.Path, "/toggle-status") && !strings.HasSuffix(r.URL.Path, "/reset-pin") {
+			adminOnly(requireCSRF(handleUpdateUser))(w, r)
+			return
+		}
 		if r.Method != "POST" && r.Method != "PUT" {
 			methodNotAllowed(w)
 			return

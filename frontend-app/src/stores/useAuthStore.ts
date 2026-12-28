@@ -3,6 +3,7 @@ import {
   setSessionAuth,
   clearSession,
   getSessionSlot,
+  updateStoredSessionUser,
   type AuthScope,
   type StoredAuthUser,
 } from '@/services/api'
@@ -19,6 +20,7 @@ interface AuthState {
   kasirSession: RoleSession | null
   login: (token: string, user: AuthUser, scope?: AuthScope) => void
   logout: (scope: AuthScope) => void
+  updateActiveUserProfile: (oldUsername: string, next: { username: string; displayName: string }) => void
   syncFromStorage: () => void
 }
 
@@ -75,6 +77,34 @@ export const useAuthStore = create<AuthState>((set) => {
       } else {
         set({ kasirSession: null })
       }
+    },
+    updateActiveUserProfile: (oldUsername: string, next: { username: string; displayName: string }) => {
+      updateStoredSessionUser(oldUsername, next)
+      set((state) => {
+        const nextAdmin =
+          state.adminSession && state.adminSession.user.username === oldUsername
+            ? {
+                ...state.adminSession,
+                user: {
+                  ...state.adminSession.user,
+                  username: next.username,
+                  displayName: next.displayName,
+                },
+              }
+            : state.adminSession
+        const nextKasir =
+          state.kasirSession && state.kasirSession.user.username === oldUsername
+            ? {
+                ...state.kasirSession,
+                user: {
+                  ...state.kasirSession.user,
+                  username: next.username,
+                  displayName: next.displayName,
+                },
+              }
+            : state.kasirSession
+        return { adminSession: nextAdmin, kasirSession: nextKasir }
+      })
     },
     syncFromStorage: () => {
       set({

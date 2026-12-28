@@ -194,6 +194,7 @@ func TestRouterCSRFRoutes(t *testing.T) {
 		{"POST", "/api/shifts/123/close-self"},
 		{"POST", "/api/change-password"},
 		{"POST", "/api/users"},
+		{"PUT", "/api/users/1"},
 		{"POST", "/api/users/1/toggle"},
 		{"POST", "/api/products"},
 		{"PUT", "/api/products/1"},

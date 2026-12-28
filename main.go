@@ -143,6 +143,22 @@ func revokeUserSessions(username, exceptToken string) {
 	}
 }
 
+func updateUserSessionsUsername(oldUsername, newUsername string) {
+	if oldUsername == "" || newUsername == "" || oldUsername == newUsername {
+		return
+	}
+	sessionsMu.Lock()
+	for _, s := range sessions {
+		if s.username == oldUsername {
+			s.username = newUsername
+		}
+	}
+	sessionsMu.Unlock()
+	if db != nil {
+		_, _ = db.Exec("UPDATE active_sessions SET username = ? WHERE username = ?", newUsername, oldUsername)
+	}
+}
+
 func cleanupSessions() {
 	for {
 		time.Sleep(5 * time.Minute)
@@ -686,6 +702,7 @@ func initDB() {
 	// Migration: add columns that may not exist in older DBs (runs AFTER all CREATE TABLE statements)
 	db.Exec("ALTER TABLE users ADD COLUMN password_changed INTEGER DEFAULT 0")
 	db.Exec("ALTER TABLE users ADD COLUMN sync_status TEXT DEFAULT 'synced'")
+	db.Exec("ALTER TABLE users ADD COLUMN prev_username TEXT DEFAULT ''")
 	db.Exec("ALTER TABLE products ADD COLUMN tax_rate REAL DEFAULT -1")
 	db.Exec("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
 	db.Exec("ALTER TABLE products ADD COLUMN min_stock INTEGER DEFAULT 0")

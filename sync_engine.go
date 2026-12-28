@@ -397,10 +397,15 @@ func pullMasterDataFromCloud() error {
 			var active, pwdChanged int
 			var uname, pwd, disp, role string
 			if err := uRows.Scan(&uname, &pwd, &disp, &role, &active, &pwdChanged); err == nil {
-				// Protect local user changes (such as local password change) from being overwritten
-				var localSyncStatus string
-				db.QueryRow("SELECT sync_status FROM users WHERE username = ?", uname).Scan(&localSyncStatus)
-				if localSyncStatus == "pending" {
+				// Protect local user changes (including offline renames) from being overwritten or resurrected
+				var pendingMatch int
+				if qErr := db.QueryRow(
+					"SELECT COUNT(*) FROM users WHERE sync_status = 'pending' AND (username = ? OR COALESCE(prev_username, '') = ?)",
+					uname, uname,
+				).Scan(&pendingMatch); qErr != nil {
+					_ = db.QueryRow("SELECT COUNT(*) FROM users WHERE sync_status = 'pending' AND username = ?", uname).Scan(&pendingMatch)
+				}
+				if pendingMatch > 0 {
 					continue
 				}
 
@@ -1025,6 +1030,43 @@ func pushLocalProductsToCloud() (map[int]bool, error) {
 	return pushedProductIDs, nil
 }
 
+func pushSingleUserToCloud(ctx context.Context, u User, prevUsername string) error {
+	if cloudDB == nil {
+		return nil
+	}
+	if prevUsername != "" && prevUsername != u.Username {
+		res, err := cloudDB.ExecContext(ctx,
+			`UPDATE users SET username=?, password=?, display_name=?, role=?, active=?, password_changed=?, sync_status='synced' WHERE username=?`,
+			u.Username, u.Password, u.DisplayName, u.Role, u.Active, u.PasswordChanged, prevUsername)
+		if err != nil {
+			return err
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			if _, iErr := cloudDB.ExecContext(ctx,
+				`INSERT INTO users (username, password, display_name, role, active, password_changed, sync_status)
+				VALUES (?, ?, ?, ?, ?, ?, 'synced')
+				ON CONFLICT(username) DO UPDATE SET password=excluded.password, display_name=excluded.display_name,
+				role=excluded.role, active=excluded.active, password_changed=excluded.password_changed, sync_status='synced'`,
+				u.Username, u.Password, u.DisplayName, u.Role, u.Active, u.PasswordChanged); iErr != nil {
+				return iErr
+			}
+		}
+		_, _ = cloudDB.ExecContext(ctx, "UPDATE shifts SET cashier = ? WHERE cashier = ?", u.Username, prevUsername)
+		_, _ = cloudDB.ExecContext(ctx, "UPDATE transactions SET cashier = ? WHERE cashier = ?", u.Username, prevUsername)
+		_, _ = cloudDB.ExecContext(ctx, "UPDATE attendance SET username = ? WHERE username = ?", u.Username, prevUsername)
+		_, _ = cloudDB.ExecContext(ctx, "UPDATE stock_opname_sessions SET created_by = ? WHERE created_by = ?", u.Username, prevUsername)
+		return nil
+	}
+	_, err := cloudDB.ExecContext(ctx,
+		`INSERT INTO users (username, password, display_name, role, active, password_changed, sync_status)
+		VALUES (?, ?, ?, ?, ?, ?, 'synced')
+		ON CONFLICT(username) DO UPDATE SET password=excluded.password, display_name=excluded.display_name,
+		role=excluded.role, active=excluded.active, password_changed=excluded.password_changed, sync_status='synced'`,
+		u.Username, u.Password, u.DisplayName, u.Role, u.Active, u.PasswordChanged)
+	return err
+}
+
 func pushLocalTransactionsToCloud(pushedProductIDsOpt ...map[int]bool) error {
 	if cloudDB == nil || db == nil {
 		return nil
@@ -1068,30 +1110,43 @@ func pushLocalTransactionsToCloud(pushedProductIDsOpt ...map[int]bool) error {
 		}
 	}
 
-	// 0. Fetch and Push Pending Users (passwords, PIN resets, status, new users)
-	var pendingUsers []User
-	userRows, err := db.Query("SELECT id, username, password, display_name, role, active, password_changed FROM users WHERE sync_status = 'pending'")
+	// 0. Fetch and Push Pending Users (passwords, PIN resets, status, renames, new users)
+	type pendingUserSync struct {
+		user         User
+		prevUsername string
+	}
+	var pendingUsers []pendingUserSync
+	userRows, err := db.Query("SELECT id, username, password, display_name, role, active, password_changed, COALESCE(prev_username, '') FROM users WHERE sync_status = 'pending'")
 	if err == nil {
 		for userRows.Next() {
-			var u User
-			if err := userRows.Scan(&u.ID, &u.Username, &u.Password, &u.DisplayName, &u.Role, &u.Active, &u.PasswordChanged); err == nil {
-				pendingUsers = append(pendingUsers, u)
+			var pu pendingUserSync
+			if err := userRows.Scan(&pu.user.ID, &pu.user.Username, &pu.user.Password, &pu.user.DisplayName, &pu.user.Role, &pu.user.Active, &pu.user.PasswordChanged, &pu.prevUsername); err == nil {
+				pendingUsers = append(pendingUsers, pu)
 			}
 		}
 		userRows.Close()
+	} else {
+		userRows, err = db.Query("SELECT id, username, password, display_name, role, active, password_changed FROM users WHERE sync_status = 'pending'")
+		if err == nil {
+			for userRows.Next() {
+				var pu pendingUserSync
+				if err := userRows.Scan(&pu.user.ID, &pu.user.Username, &pu.user.Password, &pu.user.DisplayName, &pu.user.Role, &pu.user.Active, &pu.user.PasswordChanged); err == nil {
+					pendingUsers = append(pendingUsers, pu)
+				}
+			}
+			userRows.Close()
+		}
 	}
 
-	for _, u := range pendingUsers {
-		_, cErr := cloudDB.Exec(`INSERT INTO users (username, password, display_name, role, active, password_changed, sync_status)
-			VALUES (?, ?, ?, ?, ?, ?, 'synced')
-			ON CONFLICT(username) DO UPDATE SET password=excluded.password, display_name=excluded.display_name,
-			role=excluded.role, active=excluded.active, password_changed=excluded.password_changed, sync_status='synced'`,
-			u.Username, u.Password, u.DisplayName, u.Role, u.Active, u.PasswordChanged)
+	for _, pu := range pendingUsers {
+		cErr := pushSingleUserToCloud(context.Background(), pu.user, pu.prevUsername)
 		if cErr == nil {
-			db.Exec("UPDATE users SET sync_status = 'synced' WHERE id = ?", u.ID)
-			fmt.Printf("[Sync] User %s successfully pushed to Turso Cloud\n", u.Username)
+			if _, uErr := db.Exec("UPDATE users SET sync_status = 'synced', prev_username = '' WHERE id = ? AND username = ?", pu.user.ID, pu.user.Username); uErr != nil {
+				db.Exec("UPDATE users SET sync_status = 'synced' WHERE id = ? AND username = ?", pu.user.ID, pu.user.Username)
+			}
+			fmt.Printf("[Sync] User %s successfully pushed to Turso Cloud\n", pu.user.Username)
 		} else {
-			fmt.Printf("[Sync] Error pushing user %s to cloud: %v\n", u.Username, cErr)
+			fmt.Printf("[Sync] Error pushing user %s to cloud: %v\n", pu.user.Username, cErr)
 		}
 	}
 

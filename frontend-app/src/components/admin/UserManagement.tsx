@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchUsers, addCashier, toggleUserStatus, resetUserPIN, changePassword } from '@/services/api'
+import { fetchUsers, addCashier, updateUser, toggleUserStatus, resetUserPIN, changePassword } from '@/services/api'
+import { useAuthStore } from '@/stores/useAuthStore'
 import type { UserAccount } from '@/types/admin'
 import { showSuccessAlert, showErrorAlert } from '@/utils/alert'
 import {
@@ -12,19 +13,29 @@ import {
   X,
   Check,
   Lock,
+  Pencil,
 } from 'lucide-react'
+
+const USERNAME_PATTERN = /^[a-z0-9._-]{2,32}$/
 
 export const UserManagement: React.FC = () => {
   const queryClient = useQueryClient()
+  const adminSession = useAuthStore((s) => s.adminSession)
+  const updateActiveUserProfile = useAuthStore((s) => s.updateActiveUserProfile)
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [formData, setFormData] = useState({ username: '', display_name: '', pin: '123456' })
   const [modalError, setModalError] = useState('')
+
+  const [editTargetUser, setEditTargetUser] = useState<UserAccount | null>(null)
+  const [editFormData, setEditFormData] = useState({ username: '', display_name: '' })
+  const [editModalError, setEditModalError] = useState('')
 
   const [resetTargetUser, setResetTargetUser] = useState<UserAccount | null>(null)
   const [newPIN, setNewPIN] = useState('')
 
   // Change Admin Password State
-  const [isChangeAdminPassOpen, setIsChangeAdminPassOpen] = useState(false)
+  const [passwordTargetUser, setPasswordTargetUser] = useState<UserAccount | null>(null)
   const [oldAdminPassword, setOldAdminPassword] = useState('')
   const [newAdminPassword, setNewAdminPassword] = useState('')
   const [confirmAdminPassword, setConfirmAdminPassword] = useState('')
@@ -46,6 +57,31 @@ export const UserManagement: React.FC = () => {
     },
     onError: (err: Error) => {
       setModalError(err.message)
+    },
+  })
+
+  const editMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: { username: string; display_name: string } }) =>
+      updateUser(id, payload),
+    onSuccess: (res) => {
+      updateActiveUserProfile(res.old_username, {
+        username: res.username,
+        displayName: res.display_name,
+      })
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-shifts'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-shift'] })
+      setEditTargetUser(null)
+      setEditModalError('')
+      showSuccessAlert(
+        'Sukses',
+        res.old_username !== res.username
+          ? `Akun diperbarui menjadi @${res.username} (${res.display_name}). Gunakan username baru pada login berikutnya.`
+          : `Nama akun ${res.display_name} berhasil diperbarui.`
+      )
+    },
+    onError: (err: Error) => {
+      setEditModalError(err.message || 'Gagal memperbarui akun')
     },
   })
 
@@ -75,7 +111,7 @@ export const UserManagement: React.FC = () => {
     mutationFn: (payload: { username: string; old_password: string; new_password: string }) =>
       changePassword(payload, 'admin'),
     onSuccess: () => {
-      setIsChangeAdminPassOpen(false)
+      setPasswordTargetUser(null)
       setOldAdminPassword('')
       setNewAdminPassword('')
       setConfirmAdminPassword('')
@@ -90,6 +126,10 @@ export const UserManagement: React.FC = () => {
   const handleChangePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setAdminPassError('')
+    if (!passwordTargetUser) {
+      setAdminPassError('Akun admin tidak ditemukan!')
+      return
+    }
     if (!oldAdminPassword) {
       setAdminPassError('Password lama wajib diisi!')
       return
@@ -103,10 +143,56 @@ export const UserManagement: React.FC = () => {
       return
     }
     changePassMutation.mutate({
-      username: 'admin',
+      username: passwordTargetUser.username,
       old_password: oldAdminPassword,
       new_password: newAdminPassword,
     })
+  }
+
+  const openEditModal = (u: UserAccount) => {
+    setEditTargetUser(u)
+    setEditFormData({ username: u.username, display_name: u.display_name })
+    setEditModalError('')
+  }
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editTargetUser) return
+    setEditModalError('')
+    const normalizedUsername = editFormData.username.trim().toLowerCase()
+    const normalizedName = editFormData.display_name.trim()
+    if (!normalizedUsername || !normalizedName) {
+      setEditModalError('Username dan Nama Lengkap wajib diisi')
+      return
+    }
+    if (!USERNAME_PATTERN.test(normalizedUsername)) {
+      setEditModalError('Username hanya boleh huruf kecil, angka, titik (.), strip (-), atau underscore (_) (2-32 karakter)')
+      return
+    }
+    editMutation.mutate({
+      id: editTargetUser.id,
+      payload: {
+        username: normalizedUsername,
+        display_name: normalizedName,
+      },
+    })
+  }
+
+  const openAdminPasswordModal = (target?: UserAccount | null) => {
+    const chosen =
+      target ||
+      users.find((u: UserAccount) => u.role === 'admin' && u.username === adminSession?.user.username) ||
+      users.find((u: UserAccount) => u.role === 'admin') ||
+      null
+    if (!chosen) {
+      showErrorAlert('Gagal', 'Akun admin tidak ditemukan')
+      return
+    }
+    setAdminPassError('')
+    setOldAdminPassword('')
+    setNewAdminPassword('')
+    setConfirmAdminPassword('')
+    setPasswordTargetUser(chosen)
   }
 
   const handleAddSubmit = (e: React.FormEvent) => {
@@ -153,10 +239,7 @@ export const UserManagement: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => {
-              setAdminPassError('')
-              setIsChangeAdminPassOpen(true)
-            }}
+            onClick={() => openAdminPasswordModal()}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
           >
             <KeyRound className="w-4 h-4 text-amber-400" />
@@ -239,12 +322,16 @@ export const UserManagement: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => openEditModal(u)}
+                            className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
                           {u.role === 'admin' && (
                             <button
-                              onClick={() => {
-                                setAdminPassError('')
-                                setIsChangeAdminPassOpen(true)
-                              }}
+                              onClick={() => openAdminPasswordModal(u)}
                               className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                             >
                               <Lock className="w-3.5 h-3.5 text-amber-600" />
@@ -370,6 +457,101 @@ export const UserManagement: React.FC = () => {
         </div>
       )}
 
+      {/* Modal: Edit Akun Pengguna */}
+      {editTargetUser && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#8b1538] text-white flex justify-between items-center">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-sm">Edit Akun Pengguna</h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      editTargetUser.role === 'admin'
+                        ? 'bg-purple-200 text-purple-900'
+                        : 'bg-white/20 text-white'
+                    }`}
+                  >
+                    {editTargetUser.role.toUpperCase()}
+                  </span>
+                </div>
+                <p className="text-xs text-white/80">Ubah username login dan nama lengkap akun</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTargetUser(null)}
+                className="p-1 rounded-lg hover:bg-white/20 text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {editModalError && (
+              <div className="mx-5 mt-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-medium">
+                {editModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleEditSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Username / ID Login *</label>
+                <input
+                  type="text"
+                  required
+                  value={editFormData.username}
+                  onChange={(e) =>
+                    setEditFormData({
+                      ...editFormData,
+                      username: e.target.value.toLowerCase().replace(/\s+/g, ''),
+                    })
+                  }
+                  placeholder="Misal: bos_admin / kasir_ahmad"
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#8b1538]"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Huruf kecil, angka, titik (.), strip (-), atau underscore (_) — 2–32 karakter.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={editFormData.display_name}
+                  onChange={(e) => setEditFormData({ ...editFormData, display_name: e.target.value })}
+                  placeholder="Misal: Admin BMart / Ahmad Syafi'i"
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#8b1538]"
+                />
+              </div>
+
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800">
+                Jika username diubah, gunakan <strong>username baru</strong> saat login berikutnya. Sesi aktif tetap berjalan.
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setEditTargetUser(null)}
+                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={editMutation.isPending}
+                  className="px-5 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{editMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal: Reset PIN */}
       {resetTargetUser && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
@@ -422,7 +604,7 @@ export const UserManagement: React.FC = () => {
         </div>
       )}
       {/* Modal: Ganti Password Administrator */}
-      {isChangeAdminPassOpen && (
+      {passwordTargetUser && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-slate-200 overflow-hidden">
             <div className="px-5 py-4 bg-slate-900 text-white flex justify-between items-center">
@@ -430,12 +612,14 @@ export const UserManagement: React.FC = () => {
                 <Lock className="w-4 h-4 text-amber-400" />
                 <div>
                   <h3 className="font-bold text-sm">Ganti Password Admin</h3>
-                  <p className="text-xs text-slate-400">Akun Super Administrator</p>
+                  <p className="text-xs text-slate-400">
+                    {passwordTargetUser.display_name} (@{passwordTargetUser.username})
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsChangeAdminPassOpen(false)}
+                onClick={() => setPasswordTargetUser(null)}
                 className="p-1 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -490,7 +674,7 @@ export const UserManagement: React.FC = () => {
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setIsChangeAdminPassOpen(false)}
+                  onClick={() => setPasswordTargetUser(null)}
                   className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
