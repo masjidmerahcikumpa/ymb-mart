@@ -136,6 +136,8 @@ export const PortalScreen: React.FC = () => {
           {!hasAnySession && (
             <Link
               to="/login"
+              target="_blank"
+              rel="noopener noreferrer"
               className="flex items-center gap-2 bg-slate-900/80 hover:bg-[#8b1538]/30 border border-slate-700 hover:border-[#8b1538] px-4 py-1.5 rounded-full text-xs font-bold text-slate-300 hover:text-white transition-all backdrop-blur-md"
             >
               <LogIn className="w-3.5 h-3.5 text-[#d4af37]" />
@@ -174,6 +176,8 @@ export const PortalScreen: React.FC = () => {
           {/* Card 1: Kasir POS */}
           <Link
             to="/kasir"
+            target="_blank"
+            rel="noopener noreferrer"
             className="group relative bg-slate-900/60 border border-[#d4af37]/20 hover:border-[#d4af37]/60 rounded-2xl p-6 flex flex-col justify-between backdrop-blur-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-15px_rgba(212,175,55,0.15)]"
           >
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#d4af37] to-amber-500 opacity-0 group-hover:opacity-100 transition-opacity rounded-t-2xl" />
@@ -202,6 +206,8 @@ export const PortalScreen: React.FC = () => {
           {/* Card 2: Backoffice Admin */}
           <Link
             to="/admin"
+            target="_blank"
+            rel="noopener noreferrer"
             className="group relative bg-slate-900/60 border border-[#8b1538]/30 hover:border-[#8b1538] rounded-2xl p-6 flex flex-col justify-between backdrop-blur-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-15px_rgba(139,21,56,0.3)]"
           >
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#8b1538] to-rose-500 opacity-0 group-hover:opacity-100 transition-opacity rounded-t-2xl" />
@@ -230,6 +236,8 @@ export const PortalScreen: React.FC = () => {
           {/* Card 3: Layar Pelanggan */}
           <Link
             to="/customer"
+            target="_blank"
+            rel="noopener noreferrer"
             className="group relative bg-slate-900/60 border border-sky-500/20 hover:border-sky-500/60 rounded-2xl p-6 flex flex-col justify-between backdrop-blur-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-15px_rgba(14,165,233,0.2)]"
           >
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-sky-500 to-cyan-400 opacity-0 group-hover:opacity-100 transition-opacity rounded-t-2xl" />
@@ -258,6 +266,8 @@ export const PortalScreen: React.FC = () => {
           {/* Card 4: Presensi Staf */}
           <Link
             to="/presensi"
+            target="_blank"
+            rel="noopener noreferrer"
             className="group relative bg-slate-900/60 border border-emerald-500/20 hover:border-emerald-500/60 rounded-2xl p-6 flex flex-col justify-between backdrop-blur-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-15px_rgba(16,185,129,0.2)]"
           >
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-400 opacity-0 group-hover:opacity-100 transition-opacity rounded-t-2xl" />
