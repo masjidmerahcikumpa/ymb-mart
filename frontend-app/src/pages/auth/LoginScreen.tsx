@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { loginUser, changePassword, logoutUser } from '@/services/api'
+import { loginUser, changePassword, logoutUser, type AuthScope } from '@/services/api'
 import { Lock, User, ArrowLeft, ShieldCheck, Loader2, Eye, EyeOff, AlertCircle, KeyRound } from 'lucide-react'
 
 export const LoginScreen: React.FC = () => {
@@ -19,6 +19,7 @@ export const LoginScreen: React.FC = () => {
   const [forceChangeUser, setForceChangeUser] = useState<{
     username: string
     role: 'admin' | 'cashier' | 'kasir'
+    scope: AuthScope
     oldPassword: string
   } | null>(null)
   const [newPin, setNewPin] = useState('')
@@ -30,11 +31,12 @@ export const LoginScreen: React.FC = () => {
   const redirectTarget = queryParams.get('redirect')
   const isKasirTarget = Boolean(redirectTarget && redirectTarget.startsWith('/kasir'))
   const isAdminTarget = Boolean(
-    redirectTarget && (redirectTarget.startsWith('/admin') || redirectTarget.startsWith('/dashboard'))
+    location.pathname === '/admin-login' ||
+    (redirectTarget && (redirectTarget.startsWith('/admin') || redirectTarget.startsWith('/dashboard')))
   )
 
-  const goAfterLogin = (role: string) => {
-    if (role === 'admin') {
+  const goAfterLogin = (scope: AuthScope) => {
+    if (scope === 'admin') {
       navigate(isAdminTarget && redirectTarget ? redirectTarget : '/admin', { replace: true })
     } else {
       navigate(isKasirTarget && redirectTarget ? redirectTarget : '/kasir', { replace: true })
@@ -52,33 +54,41 @@ export const LoginScreen: React.FC = () => {
     setIsLoading(true)
     try {
       const res = await loginUser(username.trim(), password.trim())
-      if (isKasirTarget && res.role === 'admin') {
-        logoutUser(undefined, res.token).catch(() => {})
-        setErrorMsg('Akun Administrator tidak dapat dipakai di Layar Kasir. Silakan login menggunakan akun Kasir.')
-        return
-      }
       if (isAdminTarget && res.role !== 'admin') {
         logoutUser(undefined, res.token).catch(() => {})
         setErrorMsg('Akun Kasir tidak memiliki akses Backoffice Admin. Silakan login menggunakan akun Administrator.')
         return
       }
 
-      login(res.token, {
-        username: res.username,
-        displayName: res.display_name,
-        role: res.role,
-      })
+      const targetScope: AuthScope = isKasirTarget
+        ? 'kasir'
+        : isAdminTarget
+        ? 'admin'
+        : res.role === 'admin'
+        ? 'admin'
+        : 'kasir'
+
+      login(
+        res.token,
+        {
+          username: res.username,
+          displayName: res.display_name,
+          role: res.role,
+        },
+        targetScope
+      )
 
       if (res.password_changed === 0) {
         setForceChangeUser({
           username: res.username,
           role: res.role,
+          scope: targetScope,
           oldPassword: password.trim(),
         })
         return
       }
 
-      goAfterLogin(res.role)
+      goAfterLogin(targetScope)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Username atau password salah'
       setErrorMsg(msg)
@@ -112,11 +122,11 @@ export const LoginScreen: React.FC = () => {
           old_password: forceChangeUser.oldPassword,
           new_password: newPin,
         },
-        forceChangeUser.role === 'admin' ? 'admin' : 'kasir'
+        forceChangeUser.scope
       )
-      const role = forceChangeUser.role
+      const targetScope = forceChangeUser.scope
       setForceChangeUser(null)
-      goAfterLogin(role)
+      goAfterLogin(targetScope)
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui PIN/password')
     } finally {
@@ -164,7 +174,7 @@ export const LoginScreen: React.FC = () => {
             {forceChangeUser
               ? 'Wajib Ganti PIN / Password'
               : isKasirTarget
-              ? 'Login Akun Kasir'
+              ? 'Login Layar Kasir'
               : isAdminTarget
               ? 'Login Administrator'
               : 'Login Petugas & Admin'}
@@ -173,7 +183,7 @@ export const LoginScreen: React.FC = () => {
             {forceChangeUser
               ? `Halo @${forceChangeUser.username}, silakan ganti PIN/password default sebelum masuk.`
               : isKasirTarget
-              ? 'Masukkan ID & PIN Kasir. Sesi Admin di tab lain tetap aman tidak terganggu.'
+              ? 'Masukkan akun Kasir atau Admin. Sesi Backoffice Admin di tab lain tetap terpisah.'
               : isAdminTarget
               ? 'Masukkan ID & Password Admin. Sesi Kasir di tab lain tetap aman tidak terganggu.'
               : 'Masukkan ID Akun & Password / PIN Toko'}

@@ -18,7 +18,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requir
     return <>{children}</>
   }
 
-  if (!kasirSession || kasirSession.user.role === 'admin') {
+  if (!kasirSession) {
     return <Navigate to="/login?redirect=/kasir" replace />
   }
 

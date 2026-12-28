@@ -17,7 +17,7 @@ export interface RoleSession {
 interface AuthState {
   adminSession: RoleSession | null
   kasirSession: RoleSession | null
-  login: (token: string, user: AuthUser) => void
+  login: (token: string, user: AuthUser, scope?: AuthScope) => void
   logout: (scope: AuthScope) => void
   syncFromStorage: () => void
 }
@@ -59,9 +59,10 @@ export const useAuthStore = create<AuthState>((set) => {
   return {
     adminSession: initialAdmin,
     kasirSession: initialKasir,
-    login: (token: string, user: AuthUser) => {
-      setSessionAuth(token, user)
-      if (user.role === 'admin') {
+    login: (token: string, user: AuthUser, scope?: AuthScope) => {
+      const targetScope: AuthScope = scope ?? (user.role === 'admin' ? 'admin' : 'kasir')
+      setSessionAuth(token, user, targetScope)
+      if (targetScope === 'admin') {
         set({ adminSession: { token, user } })
       } else {
         set({ kasirSession: { token, user } })

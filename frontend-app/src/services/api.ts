@@ -96,7 +96,6 @@ export function getSessionSlot(scope: AuthScope): { token: string; user: StoredA
     const parsed = JSON.parse(rawUser) as StoredAuthUser
     if (!parsed || !parsed.role) return null
     if (scope === 'admin' && parsed.role !== 'admin') return null
-    if (scope === 'kasir' && parsed.role === 'admin') return null
     return { token, user: parsed }
   } catch {
     return null
@@ -160,8 +159,8 @@ export function setSessionToken(token: string, scope?: AuthScope) {
   cachedCSRFByScope[activeScope] = null
 }
 
-export function setSessionAuth(token: string, user: StoredAuthUser) {
-  const scope: AuthScope = user.role === 'admin' ? 'admin' : 'kasir'
+export function setSessionAuth(token: string, user: StoredAuthUser, explicitScope?: AuthScope) {
+  const scope: AuthScope = explicitScope ?? (user.role === 'admin' ? 'admin' : 'kasir')
   const { tokenKey, userKey } = roleStorageKeys(scope)
   localStorage.setItem(tokenKey, token)
   localStorage.setItem(userKey, JSON.stringify(user))
