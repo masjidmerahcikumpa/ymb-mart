@@ -764,4 +764,7 @@ func main() {
 	if err := httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	if restartInProgress.Load() {
+		<-restartDone
+	}
 }

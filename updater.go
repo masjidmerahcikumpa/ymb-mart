@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,6 +35,9 @@ var (
 	updateMu            sync.Mutex
 	updateInProgress    bool
 	skipRestartForTest  bool
+	restartInProgress   atomic.Bool
+	restartDone         = make(chan struct{})
+	restartDoneOnce     sync.Once
 )
 
 // ReleaseManifest describes the latest release artifact hosted on GitHub Releases.
@@ -360,6 +364,7 @@ func handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	}, 200)
 
 	if !skipRestartForTest {
+		restartInProgress.Store(true)
 		go performGracefulRestart(exePath)
 	}
 }
@@ -512,13 +517,17 @@ func downloadAndVerifyBinary(ctx context.Context, manifest *ReleaseManifest, des
 }
 
 func performGracefulRestart(exePath string) {
+	defer restartDoneOnce.Do(func() { close(restartDone) })
+
 	// Wait briefly so HTTP response finishes writing to browser
 	time.Sleep(400 * time.Millisecond)
 
 	if httpServer != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 		_ = httpServer.Shutdown(ctx)
 		cancel()
+		// Force-close lingering keep-alive / WebSocket connections holding port :8070
+		_ = httpServer.Close()
 	}
 
 	if db != nil {
@@ -531,7 +540,7 @@ func performGracefulRestart(exePath string) {
 		return
 	}
 
-	os.Exit(0)
+	fmt.Printf("[Updater] Helper restart diluncurkan; menutup proses lama (PID %d)...\n", os.Getpid())
 }
 
 // cleanupOldUpdateArtifacts removes leftover .old and .new files from a previous self-update.
@@ -552,7 +561,7 @@ func cleanupOldUpdateArtifacts() {
 func listenWithRetry(addr string) (net.Listener, error) {
 	var ln net.Listener
 	var err error
-	for i := 0; i < 15; i++ {
+	for i := 0; i < 30; i++ {
 		ln, err = net.Listen("tcp", addr)
 		if err == nil {
 			return ln, nil

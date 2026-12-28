@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -258,6 +259,42 @@ func TestUpdateEndpointsAuthAndManifest(t *testing.T) {
 	mux.ServeHTTP(rrNoCSRF, reqNoCSRF)
 	if rrNoCSRF.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for POST update-apply without CSRF, got %d", rrNoCSRF.Code)
+	}
+}
+
+func TestRestartSynchronizationBlocksUntilDone(t *testing.T) {
+	defer func() {
+		restartInProgress.Store(false)
+		restartDone = make(chan struct{})
+		restartDoneOnce = sync.Once{}
+	}()
+
+	restartInProgress.Store(true)
+	restartDone = make(chan struct{})
+	restartDoneOnce = sync.Once{}
+
+	exited := make(chan struct{})
+	go func() {
+		if restartInProgress.Load() {
+			<-restartDone
+		}
+		close(exited)
+	}()
+
+	select {
+	case <-exited:
+		t.Fatal("expected main exit barrier to block until restartDone is closed")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// Idempotent close via sync.Once
+	restartDoneOnce.Do(func() { close(restartDone) })
+	restartDoneOnce.Do(func() { close(restartDone) })
+
+	select {
+	case <-exited:
+	case <-time.After(1 * time.Second):
+		t.Fatal("expected main exit barrier to unblock after restartDone is closed")
 	}
 }
 

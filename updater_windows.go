@@ -18,8 +18,10 @@ func psQuote(s string) string {
 func launchUpdatedExecutable(exePath string) error {
 	exeDir := filepath.Dir(exePath)
 	oldPath := exePath + ".old"
+	pid := os.Getpid()
 	script := fmt.Sprintf(
-		`Start-Sleep -Milliseconds 1200; try { Start-Process -FilePath %s -WorkingDirectory %s -ErrorAction Stop | Out-Null } catch { if (Test-Path %s) { Move-Item -Force -Path %s -Destination %s; Start-Process -FilePath %s -WorkingDirectory %s | Out-Null } }`,
+		`$env:NO_BROWSER='1'; Wait-Process -Id %d -Timeout 8 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; try { Start-Process -FilePath %s -WorkingDirectory %s -ErrorAction Stop | Out-Null } catch { if (Test-Path %s) { Move-Item -Force -Path %s -Destination %s; Start-Process -FilePath %s -WorkingDirectory %s | Out-Null } }`,
+		pid,
 		psQuote(exePath), psQuote(exeDir),
 		psQuote(oldPath), psQuote(oldPath), psQuote(exePath),
 		psQuote(exePath), psQuote(exeDir),
