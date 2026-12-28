@@ -125,7 +125,7 @@ async function fetchWithTimeout(
   }
 }
 
-export async function fetchCategories(): Promise<Category[]> {
+export async function fetchCategoriesWithStatus(): Promise<{ ok: boolean; items: Category[] }> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/categories`);
@@ -133,27 +133,35 @@ export async function fetchCategories(): Promise<Category[]> {
         throw new Error(`HTTP ${res.status}: Failed to fetch categories`);
       }
       const data: BackendCategoryRaw[] = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map((cat) => ({
-          id: cat.name.toLowerCase(),
-          name: cat.name,
-          icon: cat.icon || '📦',
-        }));
+      if (Array.isArray(data)) {
+        return {
+          ok: true,
+          items: data.map((cat) => ({
+            id: cat.name.toLowerCase(),
+            name: cat.name,
+            icon: cat.icon || '📦',
+          })),
+        };
       }
-      return [];
+      return { ok: true, items: [] };
     } catch (error) {
       if (attempt === 0) continue;
       console.warn('[API] fetchCategories error:', error);
-      return [];
+      return { ok: false, items: [] };
     }
   }
-  return [];
+  return { ok: false, items: [] };
 }
 
-export async function fetchProducts(options?: {
+export async function fetchCategories(): Promise<Category[]> {
+  const res = await fetchCategoriesWithStatus();
+  return res.items;
+}
+
+export async function fetchProductsWithStatus(options?: {
   category?: string;
   search?: string;
-}): Promise<Product[]> {
+}): Promise<{ ok: boolean; items: Product[] }> {
   const params = new URLSearchParams();
   if (options?.category && options.category !== 'Semua' && options.category !== 'all') {
     params.append('category', options.category);
@@ -170,17 +178,28 @@ export async function fetchProducts(options?: {
         throw new Error(`HTTP ${res.status}: Failed to fetch products`);
       }
       const data: BackendProductRaw[] = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map(mapBackendProductToFrontend);
+      if (Array.isArray(data)) {
+        return {
+          ok: true,
+          items: data.map(mapBackendProductToFrontend),
+        };
       }
-      return [];
+      return { ok: true, items: [] };
     } catch (error) {
       if (attempt === 0) continue;
       console.warn('[API] fetchProducts error:', error);
-      return [];
+      return { ok: false, items: [] };
     }
   }
-  return [];
+  return { ok: false, items: [] };
+}
+
+export async function fetchProducts(options?: {
+  category?: string;
+  search?: string;
+}): Promise<Product[]> {
+  const res = await fetchProductsWithStatus(options);
+  return res.items;
 }
 
 export async function fetchProductById(id: number): Promise<Product | null> {
@@ -586,6 +605,7 @@ export interface MobileAuthResponse {
   code?: string;
   token?: string;
   member?: MobileMemberDTO;
+  httpStatus?: number;
 }
 
 export async function registerMobileMember(payload: {
@@ -671,7 +691,7 @@ export async function fetchMobileMemberProfile(
     );
     const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { success: false, error: data.error || `HTTP ${res.status}` };
+      return { success: false, error: data.error || `HTTP ${res.status}`, httpStatus: res.status };
     }
     return data;
   } catch (err: any) {

@@ -133,6 +133,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const updated = mapMemberDTO(res.member);
       set({ user: updated });
       await persistSession(true, updated, token);
+    } else if (res.httpStatus === 401 || res.httpStatus === 404) {
+      // Account was deleted or session revoked on server; clear stale local session
+      await get().logout();
     }
   },
 

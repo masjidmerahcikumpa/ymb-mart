@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fetchCategories, fetchProducts } from '@/services/api';
+import { fetchCategoriesWithStatus, fetchProductsWithStatus } from '@/services/api';
 import { Category, Product } from '@/types/product';
 
 const CATALOG_CACHE_KEY = 'ymb_mart_catalog_cache_v1';
@@ -46,22 +46,23 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
     set({ isLoading: products.length === 0 });
     try {
-      const [cats, prods] = await Promise.all([
-        fetchCategories(),
-        fetchProducts(),
+      const [catsRes, prodsRes] = await Promise.all([
+        fetchCategoriesWithStatus(),
+        fetchProductsWithStatus(),
       ]);
 
-      const nextCats = cats.length > 0 ? cats : get().categories;
-      const nextProds = prods.length > 0 ? prods : get().products;
+      // Treat any successful 200 OK response from server as authoritative (including empty [])
+      const nextCats = catsRes.ok ? catsRes.items : get().categories;
+      const nextProds = prodsRes.ok ? prodsRes.items : get().products;
 
       set({
         categories: nextCats,
         products: nextProds,
-        hasLoaded: nextProds.length > 0 || nextCats.length > 0,
+        hasLoaded: catsRes.ok || prodsRes.ok || get().hasLoaded,
         isLoading: false,
       });
 
-      if (nextCats.length > 0 || nextProds.length > 0) {
+      if (catsRes.ok || prodsRes.ok) {
         // Strip inline base64 data URIs before caching in AsyncStorage to avoid Android 2MB CursorWindow limits
         const cacheSafeProds = nextProds.map((p) =>
           p.imageUrl && p.imageUrl.startsWith('data:') ? { ...p, imageUrl: '' } : p
