@@ -18,6 +18,10 @@ on:
         description: 'Tag rilis opsional (contoh: mobile-v1.1.0). Kosongkan untuk otomatis dari mobile/app.json.'
         required: false
         type: string
+      eas_build_id:
+        description: 'Opsional: ID EAS build yang sudah FINISHED (skip rebuild & hemat kuota EAS).'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -38,6 +42,7 @@ jobs:
           cache-dependency-path: 'mobile/package-lock.json'
 
       - name: Install mobile dependencies
+        if: ${{ inputs.eas_build_id == '' }}
         working-directory: mobile
         run: npm ci
 
@@ -109,12 +114,18 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_SKIP_AUTO_FINGERPRINT: '1'
+          EAS_BUILD_ID: ${{ inputs.eas_build_id }}
         run: |
           eas whoami
-          if ! eas build --platform android --profile "${{ steps.meta.outputs.profile }}" --non-interactive --wait --json > eas_build.json; then
-            echo "=== eas_build.json ==="
-            cat eas_build.json || true
-            exit 1
+          if [ -n "$EAS_BUILD_ID" ]; then
+            echo "Using existing EAS build ID: $EAS_BUILD_ID"
+            eas build:view "$EAS_BUILD_ID" --json > eas_build.json
+          else
+            if ! eas build --platform android --profile "${{ steps.meta.outputs.profile }}" --non-interactive --wait --json > eas_build.json; then
+              echo "=== eas_build.json ==="
+              cat eas_build.json || true
+              exit 1
+            fi
           fi
 
       - name: Download APK, generate SHA256 and release notes
@@ -127,7 +138,7 @@ jobs:
           API_URL: ${{ steps.meta.outputs.api_url }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          import hashlib, json, os, shutil, urllib.request
+          import hashlib, json, os, subprocess
 
           with open("mobile/eas_build.json", "r", encoding="utf-8") as f:
               data = json.load(f)
@@ -142,8 +153,10 @@ jobs:
 
           apk_name = os.environ["APK_NAME"]
           print(f"Downloading APK from EAS build {build_id}...")
-          with urllib.request.urlopen(build_url, timeout=180) as resp, open(apk_name, "wb") as out:
-              shutil.copyfileobj(resp, out)
+          subprocess.run(
+              ["curl", "-fsSL", "--retry", "3", "--retry-delay", "2", "-o", apk_name, build_url],
+              check=True,
+          )
 
           size = os.path.getsize(apk_name)
           with open(apk_name, "rb") as f:
