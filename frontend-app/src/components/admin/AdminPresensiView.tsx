@@ -12,7 +12,6 @@ import {
   User,
   ArrowRightCircle,
   ArrowLeftCircle,
-  QrCode,
   ShieldCheck,
 } from 'lucide-react'
 
@@ -92,7 +91,7 @@ export const AdminPresensiView: React.FC = () => {
             <span>Rekapitulasi Kehadiran & Presensi Staf Kasir</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Log absensi shift kerja kasir berbasis kode QR dinamis dan verifikasi PIN.
+            Log absensi kehadiran staf kasir langsung di PC kasir dengan verifikasi PIN.
           </p>
         </div>
 
@@ -103,8 +102,8 @@ export const AdminPresensiView: React.FC = () => {
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition shadow-2xs"
           >
-            <QrCode className="w-3.5 h-3.5 text-[#8b1538]" />
-            <span>Buka QR Presensi Kasir</span>
+            <UserCheck className="w-3.5 h-3.5 text-[#8b1538]" />
+            <span>Buka Layar Presensi</span>
             <ExternalLink className="w-3 h-3 text-slate-400" />
           </a>
 
@@ -234,7 +233,7 @@ export const AdminPresensiView: React.FC = () => {
           </h4>
           <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Terverifikasi Dinamis QR & PIN</span>
+            <span>Terverifikasi PIN (1x Masuk & 1x Pulang/Hari)</span>
           </span>
         </div>
 

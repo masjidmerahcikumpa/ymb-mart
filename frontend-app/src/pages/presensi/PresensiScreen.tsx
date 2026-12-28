@@ -1,24 +1,19 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import QRCode from 'qrcode'
 import {
-  QrCode,
+  UserCheck,
   ArrowLeft,
   Clock,
-  ShieldCheck,
   RefreshCw,
   Sun,
   Moon,
   CheckCircle2,
   AlertCircle,
-  Copy,
-  ExternalLink,
   User,
   KeyRound,
   Users,
   Check,
   Sparkles,
-  Smartphone,
   Eye,
   EyeOff,
   Calendar,
@@ -27,17 +22,15 @@ import {
   fetchPresensiQRToken,
   fetchPresensiToday,
   recordPresensi,
-  type PresensiQRTokenData,
   type PresensiTodaySummary,
 } from '@/services/api'
 import { playAttendanceSuccess, playBeep } from '@/utils/audio'
 
 export const PresensiScreen: React.FC = () => {
   const [searchParams] = useSearchParams()
-  const isDirectScanMode = searchParams.get('mode') === 'scan' || Boolean(searchParams.get('token'))
 
-  // Main UI Mode
-  const [activeTab, setActiveTab] = useState<'qr' | 'manual' | 'today'>(isDirectScanMode ? 'manual' : 'qr')
+  // Main UI Mode (direct cashier PC input only)
+  const [activeTab, setActiveTab] = useState<'manual' | 'today'>('manual')
   const [presensiType, setPresensiType] = useState<'masuk' | 'pulang'>(
     (searchParams.get('type') as 'masuk' | 'pulang') || 'masuk'
   )
@@ -45,13 +38,6 @@ export const PresensiScreen: React.FC = () => {
   // Clock
   const [currentTime, setCurrentTime] = useState<string>('')
   const [currentDate, setCurrentDate] = useState<string>('')
-
-  // QR Token & Rotation
-  const [qrTokenData, setQrTokenData] = useState<PresensiQRTokenData | null>(null)
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(30)
-  const [qrDataUrl, setQrDataUrl] = useState<string>('')
-  const [qrLoading, setQrLoading] = useState<boolean>(true)
-  const [copiedLink, setCopiedLink] = useState<boolean>(false)
 
   // Real-time Celebratory Notification
   const [recentAttendee, setRecentAttendee] = useState<{
@@ -120,87 +106,7 @@ export const PresensiScreen: React.FC = () => {
     refreshTodaySummary()
   }, [])
 
-  // 3. Dynamic QR Token Loader & Rotation Timer
-  const loadNewQRToken = async () => {
-    try {
-      setQrLoading(true)
-      const data = await fetchPresensiQRToken()
-      setQrTokenData(data)
-      setSecondsRemaining(data.expires_in || 30)
-    } catch {
-      // Offline fallback
-      const fallbackWindow = Math.floor(Date.now() / 30000)
-      const token = `QR-${fallbackWindow}-${Math.random().toString(36).substring(2, 10)}`
-      setQrTokenData({
-        status: 'ok',
-        token,
-        expires_in: 30 - (Math.floor(Date.now() / 1000) % 30),
-        rotation_sec: 30,
-        server_time: new Date().toLocaleTimeString('id-ID'),
-        public_url: window.location.origin,
-      })
-      setSecondsRemaining(30)
-    } finally {
-      setQrLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    loadNewQRToken()
-  }, [])
-
-  // 4. Countdown tick & auto-refresh
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          loadNewQRToken()
-          return 30
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [])
-
-  // 5. Generate Target URL & QR Image
-  const computedTargetUrl = React.useMemo(() => {
-    const baseUrl = qrTokenData?.public_url || window.location.origin
-    const token = qrTokenData?.token || 'DEMO'
-    const cleanBase = baseUrl.replace(/\/$/, '')
-    return `${cleanBase}/presensi?mode=scan&type=${presensiType}&token=${encodeURIComponent(token)}&t=${Date.now()}`
-  }, [qrTokenData, presensiType])
-
-  useEffect(() => {
-    let isCancelled = false
-    const generateQR = async () => {
-      try {
-        const darkColor = presensiType === 'masuk' ? '#064e3b' : '#78350f'
-        const dataUrl = await QRCode.toDataURL(computedTargetUrl, {
-          width: 320,
-          margin: 1.5,
-          color: {
-            dark: darkColor,
-            light: '#ffffff',
-          },
-          errorCorrectionLevel: 'M',
-        })
-        if (!isCancelled) {
-          setQrDataUrl(dataUrl)
-        }
-      } catch {
-        if (!isCancelled) {
-          setQrDataUrl('')
-        }
-      }
-    }
-    generateQR()
-    return () => {
-      isCancelled = true
-    }
-  }, [computedTargetUrl, presensiType])
-
-  // 6. Realtime Listener: WebSocket & BroadcastChannel (deduped + exponential backoff + unmount guard)
+  // 3. Realtime Listener: WebSocket & BroadcastChannel (deduped + exponential backoff + unmount guard)
   useEffect(() => {
     let isMounted = true
     let ws: WebSocket | null = null
@@ -303,14 +209,21 @@ export const PresensiScreen: React.FC = () => {
     }
   }, [])
 
-  // Copy Link Handler
-  const handleCopyLink = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(computedTargetUrl)
-      setCopiedLink(true)
-      setTimeout(() => setCopiedLink(false), 2500)
+  // Today's status hint for the currently typed username
+  const typedUserTodayStatus = useMemo(() => {
+    const uname = usernameInput.trim().toLowerCase()
+    if (!uname || !todaySummary?.list?.length) return null
+    const userRows = todaySummary.list.filter((r) => r.username.toLowerCase() === uname)
+    if (userRows.length === 0) return null
+    const masukRow = userRows.find((r) => r.type === 'masuk') || null
+    const pulangRow = userRows.find((r) => r.type === 'pulang') || null
+    return {
+      username: userRows[0].username,
+      cashierName: userRows[0].cashier_name,
+      masukTime: masukRow?.time || null,
+      pulangTime: pulangRow?.time || null,
     }
-  }
+  }, [usernameInput, todaySummary])
 
   // Handle Manual Form Submission
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -327,14 +240,21 @@ export const PresensiScreen: React.FC = () => {
 
     setFormSubmitting(true)
     try {
-      const deviceInfo = `ManualScreen | ${window.navigator.userAgent.substring(0, 40)}`
+      let token = searchParams.get('token') || undefined
+      try {
+        const t = await fetchPresensiQRToken()
+        if (t?.token) token = t.token
+      } catch {
+        // fallback to session auth when offline/unavailable
+      }
+      const deviceInfo = `CashierPC | ${window.navigator.userAgent.substring(0, 40)}`
       const res = await recordPresensi({
         username: usernameInput.trim(),
         pin: pinInput.trim(),
         type: presensiType,
         notes: notesInput.trim() || undefined,
         device_info: deviceInfo,
-        token: searchParams.get('token') || qrTokenData?.token,
+        token,
       })
 
       playAttendanceSuccess()
@@ -378,9 +298,6 @@ export const PresensiScreen: React.FC = () => {
     setFormError('')
   }
 
-  // Progress percentage for rotation
-  const progressPercent = Math.max(0, Math.min(100, (secondsRemaining / 30) * 100))
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col justify-between p-4 sm:p-6 select-none">
       {/* Top Bar: Masjid Branding & Live Clock */}
@@ -388,7 +305,7 @@ export const PresensiScreen: React.FC = () => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 p-0.5 shadow-lg shadow-emerald-900/30 flex items-center justify-center">
             <div className="w-full h-full bg-slate-900 rounded-[10px] flex items-center justify-center">
-              <QrCode className="w-6 h-6 text-emerald-400" />
+              <UserCheck className="w-6 h-6 text-emerald-400" />
             </div>
           </div>
           <div>
@@ -401,7 +318,7 @@ export const PresensiScreen: React.FC = () => {
             <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
               <span>Masjid Jami' Baiturrahman</span>
               <span>&bull;</span>
-              <span>Sistem Absensi Otomatis Kasir</span>
+              <span>Presensi Staf di PC Kasir</span>
             </p>
           </div>
         </div>
@@ -454,17 +371,6 @@ export const PresensiScreen: React.FC = () => {
         <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
           <div className="inline-flex p-1 bg-slate-800/80 rounded-xl border border-slate-700/60 backdrop-blur-md">
             <button
-              onClick={() => setActiveTab('qr')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'qr'
-                  ? 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-md shadow-emerald-950/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <QrCode className="w-4 h-4" />
-              <span>QR Code Dinamis</span>
-            </button>
-            <button
               onClick={() => setActiveTab('manual')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                 activeTab === 'manual'
@@ -472,8 +378,8 @@ export const PresensiScreen: React.FC = () => {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Smartphone className="w-4 h-4" />
-              <span>Input Mandiri / Barcode</span>
+              <UserCheck className="w-4 h-4" />
+              <span>Input Presensi</span>
             </button>
             <button
               onClick={() => setActiveTab('today')}
@@ -515,153 +421,17 @@ export const PresensiScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* TAB 1: Dynamic QR Code Kiosk Display */}
-        {activeTab === 'qr' && (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-            {/* Left Col: QR Code Box */}
-            <div className="md:col-span-6 flex flex-col items-center">
-              <div className="relative group">
-                {/* Glow ring */}
-                <div
-                  className={`absolute -inset-2 rounded-3xl opacity-75 blur-xl transition duration-1000 group-hover:opacity-100 ${
-                    presensiType === 'masuk'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-500'
-                      : 'bg-gradient-to-r from-amber-600 to-orange-500'
-                  }`}
-                />
-
-                {/* QR Canvas Box */}
-                <div className="relative bg-white p-5 rounded-2xl shadow-2xl border-4 border-slate-800 flex flex-col items-center">
-                  {qrLoading ? (
-                    <div className="w-64 h-64 flex flex-col items-center justify-center text-slate-400 gap-3">
-                      <RefreshCw className="w-8 h-8 animate-spin text-emerald-600" />
-                      <p className="text-xs font-semibold">Menyiapkan QR Dinamis...</p>
-                    </div>
-                  ) : (
-                    <img
-                      src={qrDataUrl}
-                      alt="QR Dinamis Presensi"
-                      className="w-64 h-64 object-contain rounded-lg transition-transform duration-300 group-hover:scale-105"
-                    />
-                  )}
-
-                  {/* Anti-fraud Token Badge */}
-                  <div className="mt-3 w-full flex items-center justify-between text-[11px] font-mono text-slate-600 bg-slate-100 px-3 py-1 rounded-md">
-                    <span>TOKEN: {qrTokenData?.token?.substring(0, 14)}...</span>
-                    <span className="font-bold text-emerald-600">AKTIF</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Progress Countdown Bar */}
-              <div className="w-full max-w-xs mt-4 space-y-1.5">
-                <div className="flex justify-between items-center text-xs font-semibold text-slate-300">
-                  <span className="flex items-center gap-1.5">
-                    <RefreshCw className={`w-3 h-3 text-emerald-400 ${secondsRemaining <= 5 ? 'animate-spin' : ''}`} />
-                    <span>Rotasi Token Otomatis</span>
-                  </span>
-                  <span className="font-mono text-emerald-400 font-bold">{secondsRemaining} detik</span>
-                </div>
-                <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700/80">
-                  <div
-                    className={`h-full transition-all duration-1000 ease-linear rounded-full ${
-                      secondsRemaining <= 5
-                        ? 'bg-rose-500'
-                        : presensiType === 'masuk'
-                        ? 'bg-emerald-500'
-                        : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Right Col: Instructions & Live Verification Guide */}
-            <div className="md:col-span-6 space-y-4">
-              <div className="bg-slate-800/80 backdrop-blur-md rounded-2xl p-6 border border-slate-700/70 shadow-xl space-y-4">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-6 h-6 text-emerald-400" />
-                  <h3 className="font-bold text-base text-white">Presensi Aman & Anti-Kecurangan</h3>
-                </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Kode QR ini <strong>berubah secara dinamis setiap 30 detik</strong> untuk mencegah manipulasi absensi
-                  seperti titip absen atau screenshot foto dari luar toko.
-                </p>
-
-                <div className="space-y-3 pt-2">
-                  <div className="flex items-start gap-3 p-3 bg-slate-900/60 rounded-xl border border-slate-800">
-                    <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xs font-bold shrink-0">
-                      1
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-bold text-white">Buka Kamera Smartphone</p>
-                      <p className="text-slate-400 mt-0.5">
-                        Arahkan kamera HP kasir atau aplikasi scanner ke QR Code di samping.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-3 p-3 bg-slate-900/60 rounded-xl border border-slate-800">
-                    <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xs font-bold shrink-0">
-                      2
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-bold text-white">Masukkan ID & PIN Kasir</p>
-                      <p className="text-slate-400 mt-0.5">
-                        Ketik 6 digit PIN kasir pada halaman yang terbuka untuk konfirmasi.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-3 p-3 bg-slate-900/60 rounded-xl border border-slate-800">
-                    <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xs font-bold shrink-0">
-                      3
-                    </span>
-                    <div className="text-xs">
-                      <p className="font-bold text-white">Verifikasi Otomatis Seketika</p>
-                      <p className="text-slate-400 mt-0.5">
-                        Layar ini akan otomatis berbunyi dan menampilkan notifikasi kehadiran Anda.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Direct Link & Copy Helper */}
-                <div className="pt-3 border-t border-slate-700/80 flex items-center justify-between gap-2">
-                  <button
-                    onClick={handleCopyLink}
-                    className="flex-1 py-2 px-3 bg-slate-700/60 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-slate-600/60"
-                  >
-                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedLink ? 'Tautan Tersalin!' : 'Salin Tautan Presensi'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => setActiveTab('manual')}
-                    className="py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-xs"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Buka Form di Sini</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: Direct Attendance Form (Untuk kasir tanpa smartphone / scanner badge fisik) */}
+        {/* TAB 1: Direct Attendance Form di PC Kasir */}
         {activeTab === 'manual' && (
           <div className="max-w-md w-full mx-auto">
             <div className="bg-slate-800/90 backdrop-blur-md rounded-2xl p-6 sm:p-8 border border-slate-700/70 shadow-2xl space-y-5">
               <div className="text-center space-y-1">
                 <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-2">
-                  <Smartphone className="w-6 h-6" />
+                  <UserCheck className="w-6 h-6" />
                 </div>
                 <h3 className="font-bold text-lg text-white">Form Kehadiran Kasir</h3>
                 <p className="text-xs text-slate-400">
-                  Konfirmasi presensi kasir langsung melalui layar ini atau scanner barcode
+                  Masukkan Username / ID dan PIN untuk mencatat kehadiran di PC kasir (maks. 1x Masuk & 1x Pulang per hari)
                 </p>
               </div>
 
@@ -740,6 +510,21 @@ export const PresensiScreen: React.FC = () => {
                       autoFocus
                       className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                     />
+                    {typedUserTodayStatus && (
+                      <div className="pt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-slate-400">Status hari ini:</span>
+                        {typedUserTodayStatus.masukTime && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono font-semibold">
+                            Masuk {typedUserTodayStatus.masukTime}
+                          </span>
+                        )}
+                        {typedUserTodayStatus.pulangTime && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-semibold">
+                            Pulang {typedUserTodayStatus.pulangTime}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* PIN Kasir */}
@@ -778,7 +563,7 @@ export const PresensiScreen: React.FC = () => {
                       type="text"
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
-                      placeholder="Contoh: Shift 1 Pagi / Tukar Jam"
+                      placeholder="Contoh: Fulltime / Izin terlambat"
                       className="w-full px-3.5 py-2 bg-slate-900/80 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -913,7 +698,7 @@ export const PresensiScreen: React.FC = () => {
             Panel Admin
           </Link>
           <span>&bull;</span>
-          <span className="text-slate-500">BMart POS v2.2</span>
+          <span className="text-slate-500">BMart POS</span>
         </div>
       </footer>
     </div>

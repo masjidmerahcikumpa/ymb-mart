@@ -35,6 +35,7 @@ var (
 	wsClients          = make(map[*websocket.Conn]bool)
 	wsMu               sync.Mutex
 	checkoutMu         sync.Mutex
+	presensiMu         sync.Mutex
 	lastDisplayState   *WSMessage
 	lastDisplayStateMu sync.RWMutex
 )
@@ -5248,6 +5249,46 @@ func handleRecordPresensi(w http.ResponseWriter, r *http.Request) {
 	cashierName := user.DisplayName
 	if cashierName == "" {
 		cashierName = user.Username
+	}
+
+	presensiMu.Lock()
+	defer presensiMu.Unlock()
+
+	if req.Type == "masuk" {
+		var existingTime string
+		if qErr := db.QueryRow(
+			"SELECT time FROM attendance WHERE date = ? AND type = 'masuk' AND (user_id = ? OR LOWER(username) = LOWER(?)) ORDER BY id ASC LIMIT 1",
+			dateStr, user.ID, user.Username,
+		).Scan(&existingTime); qErr == nil {
+			jsonResponse(w, map[string]string{
+				"status":  "error",
+				"message": fmt.Sprintf("Anda sudah mencatat presensi MASUK hari ini pukul %s WIB.", existingTime),
+			}, http.StatusConflict)
+			return
+		}
+	} else {
+		var existingMasukTime string
+		if qErr := db.QueryRow(
+			"SELECT time FROM attendance WHERE date = ? AND type = 'masuk' AND (user_id = ? OR LOWER(username) = LOWER(?)) ORDER BY id ASC LIMIT 1",
+			dateStr, user.ID, user.Username,
+		).Scan(&existingMasukTime); qErr != nil {
+			jsonResponse(w, map[string]string{
+				"status":  "error",
+				"message": "Anda belum mencatat presensi MASUK hari ini. Silakan presensi Masuk terlebih dahulu.",
+			}, http.StatusBadRequest)
+			return
+		}
+		var existingPulangTime string
+		if qErr := db.QueryRow(
+			"SELECT time FROM attendance WHERE date = ? AND type = 'pulang' AND (user_id = ? OR LOWER(username) = LOWER(?)) ORDER BY id ASC LIMIT 1",
+			dateStr, user.ID, user.Username,
+		).Scan(&existingPulangTime); qErr == nil {
+			jsonResponse(w, map[string]string{
+				"status":  "error",
+				"message": fmt.Sprintf("Anda sudah mencatat presensi PULANG hari ini pukul %s WIB.", existingPulangTime),
+			}, http.StatusConflict)
+			return
+		}
 	}
 
 	res, err := db.Exec(`INSERT INTO attendance (user_id, username, cashier_name, type, date, time, notes, device_info, created_at, sync_status) 
