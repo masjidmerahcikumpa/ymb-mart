@@ -33,9 +33,13 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: 'mobile/package-lock.json'
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
 
       - name: Verify EXPO_TOKEN secret
         env:
@@ -104,8 +108,14 @@ jobs:
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_SKIP_AUTO_FINGERPRINT: '1'
         run: |
-          eas build --platform android --profile "${{ steps.meta.outputs.profile }}" --non-interactive --wait --json > eas_build.json
+          eas whoami
+          if ! eas build --platform android --profile "${{ steps.meta.outputs.profile }}" --non-interactive --wait --json > eas_build.json; then
+            echo "=== eas_build.json ==="
+            cat eas_build.json || true
+            exit 1
+          fi
 
       - name: Download APK, generate SHA256 and release notes
         shell: python3 {0}
