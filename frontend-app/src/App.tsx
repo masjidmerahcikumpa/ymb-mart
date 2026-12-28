@@ -1,6 +1,6 @@
 import React from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query'
 
 import { PortalScreen } from '@/pages/portal/PortalScreen'
 import { POSScreen } from '@/pages/pos/POSScreen'
@@ -11,12 +11,26 @@ import { ReceiptScreen } from '@/pages/receipt/ReceiptScreen'
 import { LoginScreen } from '@/pages/auth/LoginScreen'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 
+// POS runs offline-first against local SQLite server; never pause queries/mutations when internet disconnects.
+const isLocalhost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+
+if (isLocalhost) {
+  onlineManager.setEventListener(() => () => {})
+  onlineManager.setOnline(true)
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode: 'always',
       refetchOnWindowFocus: false,
       retry: 1,
       staleTime: 1000 * 30, // 30 seconds
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 })

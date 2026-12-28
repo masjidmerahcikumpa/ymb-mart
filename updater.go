@@ -21,7 +21,7 @@ import (
 )
 
 // AppVersion holds the semantic version of the running binary (overridden via -ldflags at build time).
-var AppVersion = "2.3.2"
+var AppVersion = "2.3.3"
 
 const (
 	defaultUpdateManifestURL = "https://github.com/masjidmerahcikumpa/ymb-mart/releases/latest/download/version.json"
