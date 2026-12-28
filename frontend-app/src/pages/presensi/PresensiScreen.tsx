@@ -499,8 +499,7 @@ export const PresensiScreen: React.FC = () => {
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Sun className="w-3.5 h-3.5 text-yellow-300" />
-              <span>☀️ Masuk Shift</span>
+              <span>Masuk Shift</span>
             </button>
             <button
               type="button"
@@ -511,8 +510,7 @@ export const PresensiScreen: React.FC = () => {
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Moon className="w-3.5 h-3.5 text-amber-200" />
-              <span>🌙 Pulang Shift</span>
+              <span>Pulang Shift</span>
             </button>
           </div>
         </div>
