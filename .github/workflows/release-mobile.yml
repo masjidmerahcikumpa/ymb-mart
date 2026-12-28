@@ -42,7 +42,6 @@ jobs:
           cache-dependency-path: 'mobile/package-lock.json'
 
       - name: Install mobile dependencies
-        if: ${{ inputs.eas_build_id == '' }}
         working-directory: mobile
         run: npm ci
 
