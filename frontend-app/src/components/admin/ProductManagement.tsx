@@ -13,6 +13,7 @@ import {
 import type { Product } from '@/types/product'
 import type { InventoryMovement } from '@/types/admin'
 import { showSuccessAlert, showErrorAlert, showConfirmAlert } from '@/utils/alert'
+import { RupiahInput, NumericInput, formatRupiahFull } from '@/components/common/RupiahInput'
 import {
   Search,
   Plus,
@@ -269,9 +270,7 @@ export const ProductManagement: React.FC = () => {
     return true
   })
 
-  const formatRupiah = (val: number) => {
-    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val)
-  }
+  const formatRupiah = (val: number) => formatRupiahFull(val)
 
   const marginPercent =
     formData.cost > 0 ? (((formData.price - formData.cost) / formData.cost) * 100).toFixed(1) : '0'
@@ -527,7 +526,7 @@ export const ProductManagement: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Barcode Barcode EAN/UPC</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Barcode EAN/UPC</label>
                   <input
                     type="text"
                     placeholder="Scan atau ketik barcode..."
@@ -628,22 +627,17 @@ export const ProductManagement: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Harga Beli (Cost) *</label>
-                    <input
-                      type="number"
-                      min={0}
+                    <RupiahInput
                       value={formData.cost}
-                      onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 focus:outline-none focus:border-[#8b1538]"
+                      onChange={(val) => setFormData({ ...formData, cost: val })}
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Harga Jual (Price) *</label>
-                    <input
-                      type="number"
-                      min={0}
+                    <RupiahInput
                       value={formData.price}
-                      onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-[#8b1538]"
+                      onChange={(val) => setFormData({ ...formData, price: val })}
+                      inputClassName="text-slate-800"
                     />
                   </div>
                 </div>
@@ -663,19 +657,17 @@ export const ProductManagement: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Stok Saat Ini</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={formData.stock}
-                    onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) })}
+                    onChange={(val) => setFormData({ ...formData, stock: val })}
                     className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold focus:outline-none focus:border-[#8b1538]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Batas Minimum Stok</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={formData.min_stock}
-                    onChange={(e) => setFormData({ ...formData, min_stock: Number(e.target.value) })}
+                    onChange={(val) => setFormData({ ...formData, min_stock: val })}
                     className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
                   />
                 </div>
@@ -685,13 +677,11 @@ export const ProductManagement: React.FC = () => {
               <div className="p-3 bg-red-50/50 rounded-xl border border-red-100 flex items-center justify-between gap-3">
                 <div className="flex-1">
                   <label className="block text-xs font-bold text-red-900 mb-1">Harga Promo (Opsional)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <RupiahInput
                     value={formData.promo_price}
-                    onChange={(e) => setFormData({ ...formData, promo_price: Number(e.target.value) })}
-                    placeholder="Contoh: 12500"
-                    className="w-full p-2 bg-white border border-red-200 rounded-lg text-xs focus:outline-none focus:border-red-600"
+                    onChange={(val) => setFormData({ ...formData, promo_price: val })}
+                    placeholder="12.500"
+                    className="border-red-200 focus-within:border-red-600"
                   />
                 </div>
                 <div className="pt-5">
@@ -797,12 +787,11 @@ export const ProductManagement: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {adjustType === 'adjust' ? 'Total Stok Baru *' : 'Jumlah Perubahan *'}
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
+                <NumericInput
                   value={adjustQty}
-                  onChange={(e) => setAdjustQty(Number(e.target.value))}
+                  onChange={(val) => setAdjustQty(val)}
+                  placeholder="1"
+                  required
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold focus:outline-none focus:border-[#8b1538]"
                 />
               </div>
