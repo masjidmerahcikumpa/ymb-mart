@@ -46,7 +46,7 @@ jobs:
           elif [ "${{ github.ref_type }}" = "tag" ]; then
             RAW_VER="${GITHUB_REF_NAME}"
           else
-            RAW_VER="v2.2.${{ github.run_number }}"
+            RAW_VER="v2.3.${{ github.run_number }}"
           fi
           CLEAN_VER="${RAW_VER#v}"
           TAG_VER="v${CLEAN_VER}"
@@ -123,7 +123,7 @@ jobs:
               json.dump(manifest, f, indent=2)
 
           with open("release_notes.txt", "w", encoding="utf-8") as f:
-              f.write(f"## Baiturrahman Mart POS {tag}\n\n{notes}\n\n- Target: Windows x64 (amd64)\n- SHA256: `{sha256}`\n- Size: {size} bytes\n")
+              f.write(f"## BMart POS {tag}\n\n{notes}\n\n- Target: Windows x64 (amd64)\n- SHA256: `{sha256}`\n- Size: {size} bytes\n")
 
       - name: Publish GitHub Release
         env:
@@ -134,7 +134,7 @@ jobs:
             gh release upload "$REL_TAG" ymb-mart.exe version.json ymb-mart.exe.sha256 --clobber
           else
             gh release create "$REL_TAG" ymb-mart.exe version.json ymb-mart.exe.sha256 \
-              --title "Baiturrahman Mart $REL_TAG" \
+              --title "BMart POS $REL_TAG" \
               --notes-file release_notes.txt \
               --target "$GITHUB_SHA" \
               --latest

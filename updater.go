@@ -21,7 +21,7 @@ import (
 )
 
 // AppVersion holds the semantic version of the running binary (overridden via -ldflags at build time).
-var AppVersion = "2.2.0"
+var AppVersion = "2.3.2"
 
 const (
 	defaultUpdateManifestURL = "https://github.com/masjidmerahcikumpa/ymb-mart/releases/latest/download/version.json"
@@ -205,7 +205,7 @@ func fetchReleaseManifest(ctx context.Context) (*ReleaseManifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "BaiturrahmanMart-Updater/"+normalizeVersion(AppVersion))
+	req.Header.Set("User-Agent", "BMart-Updater/"+normalizeVersion(AppVersion))
 	req.Header.Set("Cache-Control", "no-cache")
 
 	client := newUpdateHTTPClient(15*time.Second, manifestURL)
@@ -455,7 +455,7 @@ func downloadAndVerifyBinary(ctx context.Context, manifest *ReleaseManifest, des
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "BaiturrahmanMart-Updater/"+normalizeVersion(AppVersion))
+	req.Header.Set("User-Agent", "BMart-Updater/"+normalizeVersion(AppVersion))
 
 	client := newUpdateHTTPClient(180*time.Second, manifestURL)
 	resp, err := client.Do(req)

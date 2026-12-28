@@ -1,0 +1,198 @@
+name: Build & Release Mobile APK (Android)
+
+on:
+  push:
+    tags:
+      - 'mobile-v*'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'preview = BMart (Production API), staging = BMart Dev (Preview API)'
+        required: true
+        type: choice
+        default: 'preview'
+        options:
+          - preview
+          - staging
+      tag:
+        description: 'Tag rilis opsional (contoh: mobile-v1.1.0). Kosongkan untuk otomatis dari mobile/app.json.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-mobile:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'mobile/package-lock.json'
+
+      - name: Verify EXPO_TOKEN secret
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Secret EXPO_TOKEN belum diset. Buat token di https://expo.dev -> Account Settings -> Access Tokens, lalu tambahkan di GitHub Repo -> Settings -> Secrets and variables -> Actions -> New repository secret (name: EXPO_TOKEN)."
+            exit 1
+          fi
+
+      - name: Install EAS CLI
+        run: npm install -g eas-cli
+
+      - name: Determine release metadata
+        id: meta
+        shell: python3 {0}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          import json, os
+
+          with open("mobile/app.json", "r", encoding="utf-8") as f:
+              app_cfg = json.load(f)
+          ver = app_cfg["expo"]["version"]
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          profile = (os.environ.get("INPUT_PROFILE") or "preview").strip() if event_name == "workflow_dispatch" else "preview"
+          input_tag = (os.environ.get("INPUT_TAG") or "").strip()
+
+          if input_tag:
+              tag = input_tag
+          elif os.environ.get("REF_TYPE") == "tag":
+              tag = os.environ["REF_NAME"]
+          elif profile == "staging":
+              tag = f"mobile-dev-v{ver}"
+          else:
+              tag = f"mobile-v{ver}"
+
+          if profile == "staging":
+              apk_name = f"BMart-Dev-v{ver}.apk"
+              title = f"BMart Dev Mobile {tag}"
+              is_prerelease = "true"
+              api_url = "https://ymb-mart-git-dev-masjidmerahcikumpa.vercel.app"
+          else:
+              apk_name = f"BMart-v{ver}.apk"
+              title = f"BMart Mobile {tag}"
+              is_prerelease = "false"
+              api_url = "https://ymb-mart.vercel.app"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={ver}\n")
+              out.write(f"profile={profile}\n")
+              out.write(f"tag={tag}\n")
+              out.write(f"apk_name={apk_name}\n")
+              out.write(f"title={title}\n")
+              out.write(f"is_prerelease={is_prerelease}\n")
+              out.write(f"api_url={api_url}\n")
+
+          print(f"profile={profile} tag={tag} apk_name={apk_name} prerelease={is_prerelease}")
+
+      - name: Build Android APK via EAS
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          eas build --platform android --profile "${{ steps.meta.outputs.profile }}" --non-interactive --wait --json > eas_build.json
+
+      - name: Download APK, generate SHA256 and release notes
+        shell: python3 {0}
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+          PROFILE: ${{ steps.meta.outputs.profile }}
+          API_URL: ${{ steps.meta.outputs.api_url }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          import hashlib, json, os, shutil, urllib.request
+
+          with open("mobile/eas_build.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          build = data[0] if isinstance(data, list) else data
+          artifacts = build.get("artifacts") or {}
+          build_url = artifacts.get("buildUrl") or artifacts.get("applicationArchiveUrl")
+          build_id = build.get("id", "unknown")
+
+          if not build_url:
+              raise SystemExit(f"Build URL tidak ditemukan di eas_build.json (status={build.get('status')}, id={build_id})")
+
+          apk_name = os.environ["APK_NAME"]
+          print(f"Downloading APK from EAS build {build_id}...")
+          with urllib.request.urlopen(build_url, timeout=180) as resp, open(apk_name, "wb") as out:
+              shutil.copyfileobj(resp, out)
+
+          size = os.path.getsize(apk_name)
+          with open(apk_name, "rb") as f:
+              magic = f.read(2)
+
+          if magic != b"PK":
+              raise SystemExit(f"File download bukan APK/ZIP valid (header={magic!r})")
+          if size <= 1_000_000:
+              raise SystemExit(f"Ukuran APK terlalu kecil ({size} bytes)")
+
+          sha256 = hashlib.sha256()
+          with open(apk_name, "rb") as f:
+              for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                  sha256.update(chunk)
+          digest = sha256.hexdigest()
+
+          with open(f"{apk_name}.sha256", "w", encoding="utf-8") as f:
+              f.write(f"{digest}  {apk_name}\n")
+
+          tag = os.environ["REL_TAG"]
+          ver = os.environ["REL_VERSION"]
+          profile = os.environ["PROFILE"]
+          api_url = os.environ["API_URL"]
+          eas_url = f"https://expo.dev/accounts/masjidmerahcikumpa/projects/ymb-mart/builds/{build_id}"
+          notes = (os.environ.get("COMMIT_MSG") or f"Mobile release {tag}").strip()
+
+          with open("release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(
+                  f"## BMart Mobile {tag}\n\n"
+                  f"{notes}\n\n"
+                  f"- Version: `{ver}`\n"
+                  f"- EAS Profile: `{profile}`\n"
+                  f"- Target API: `{api_url}`\n"
+                  f"- EAS Build: {eas_url}\n"
+                  f"- Size: `{size}` bytes\n"
+                  f"- SHA256: `{digest}`\n"
+              )
+
+          print(f"Verified {apk_name}: {size} bytes, SHA256={digest}")
+
+      - name: Publish GitHub Release (never override Latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+          REL_TITLE: ${{ steps.meta.outputs.title }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" "$APK_NAME" "${APK_NAME}.sha256" --clobber
+          else
+            PRERELEASE_FLAG=""
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG="--prerelease"
+            fi
+            gh release create "$REL_TAG" "$APK_NAME" "${APK_NAME}.sha256" \
+              --title "$REL_TITLE" \
+              --notes-file release_notes.txt \
+              --target "$GITHUB_SHA" \
+              --latest=false \
+              $PRERELEASE_FLAG
+          fi
