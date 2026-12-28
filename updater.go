@@ -450,6 +450,9 @@ func executeSelfUpdate(ctx context.Context, exePath string, expectedArch string)
 }
 
 func downloadAndVerifyBinary(ctx context.Context, manifest *ReleaseManifest, destPath, expectedHash, expectedArch string) error {
+	if manifest.Size <= 0 {
+		return fmt.Errorf("ukuran file pada manifest tidak valid")
+	}
 	manifestURL := getEffectiveManifestURL()
 	req, err := http.NewRequestWithContext(ctx, "GET", manifest.DownloadURL, nil)
 	if err != nil {

@@ -74,6 +74,7 @@ func TestPriceOverrideWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to open mock DB: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	defer mockDB.Close()
 
 	oldDB := db

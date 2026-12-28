@@ -18,6 +18,7 @@ func setupPOSFlowTestDB(t *testing.T) (*sql.DB, func()) {
 	if err != nil {
 		t.Fatalf("failed to open sqlite memory db: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	if _, err := mockDB.Exec("PRAGMA foreign_keys = ON;"); err != nil {
 		t.Fatalf("failed to enable foreign keys: %v", err)
 	}

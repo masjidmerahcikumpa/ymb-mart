@@ -13,6 +13,7 @@ func TestPerProductLowStockThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to open in-memory sqlite: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	defer mockDB.Close()
 
 	oldDB := db

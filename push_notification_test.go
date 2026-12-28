@@ -18,6 +18,7 @@ func TestPushNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to open mock DB: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	defer mockDB.Close()
 
 	oldDB := db
@@ -187,11 +188,24 @@ func TestPushNotifications(t *testing.T) {
 		receivedMessages = nil // reset
 		receivedMessagesMu.Unlock()
 
+		// Wait helper for async push notification goroutines
+		waitForMessages := func(want int, timeout time.Duration) {
+			deadline := time.Now().Add(timeout)
+			for time.Now().Before(deadline) {
+				receivedMessagesMu.Lock()
+				n := len(receivedMessages)
+				receivedMessagesMu.Unlock()
+				if n >= want {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+
 		// Trigger "processing"
 		notifyOrderStatusChange(orderNo, "processing")
 
-		// Small delay to allow goroutine / execution
-		time.Sleep(50 * time.Millisecond)
+		waitForMessages(1, 2*time.Second)
 
 		receivedMessagesMu.Lock()
 		if len(receivedMessages) != 1 {
@@ -213,13 +227,25 @@ func TestPushNotifications(t *testing.T) {
 
 	// 5. Test notifyOrderStatusChange for "ready" (delivery)
 	{
+		waitForMessages := func(want int, timeout time.Duration) {
+			deadline := time.Now().Add(timeout)
+			for time.Now().Before(deadline) {
+				receivedMessagesMu.Lock()
+				n := len(receivedMessages)
+				receivedMessagesMu.Unlock()
+				if n >= want {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
 		orderNo := "YMB-20261120-P01"
 		receivedMessagesMu.Lock()
 		receivedMessages = nil
 		receivedMessagesMu.Unlock()
 
 		notifyOrderStatusChange(orderNo, "ready")
-		time.Sleep(50 * time.Millisecond)
+		waitForMessages(1, 2*time.Second)
 
 		receivedMessagesMu.Lock()
 		if len(receivedMessages) != 1 {
@@ -235,13 +261,25 @@ func TestPushNotifications(t *testing.T) {
 
 	// 6. Test notifyOrderStatusChange for "completed"
 	{
+		waitForMessages := func(want int, timeout time.Duration) {
+			deadline := time.Now().Add(timeout)
+			for time.Now().Before(deadline) {
+				receivedMessagesMu.Lock()
+				n := len(receivedMessages)
+				receivedMessagesMu.Unlock()
+				if n >= want {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
 		orderNo := "YMB-20261120-P01"
 		receivedMessagesMu.Lock()
 		receivedMessages = nil
 		receivedMessagesMu.Unlock()
 
 		notifyOrderStatusChange(orderNo, "completed")
-		time.Sleep(50 * time.Millisecond)
+		waitForMessages(1, 2*time.Second)
 
 		receivedMessagesMu.Lock()
 		if len(receivedMessages) != 1 {

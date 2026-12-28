@@ -16,6 +16,7 @@ func setupMobileAuthTestDB(t *testing.T) (*sql.DB, func()) {
 	if err != nil {
 		t.Fatalf("open sqlite memory: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	_, err = mockDB.Exec(`CREATE TABLE members (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		member_id TEXT UNIQUE NOT NULL,

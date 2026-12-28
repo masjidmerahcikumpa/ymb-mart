@@ -557,7 +557,7 @@ func TestWave2_SensitiveEndpointsSecretsRateLimitAndPresensiQR(t *testing.T) {
 	if recPreFail.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without QR token on presensi, got %d: %s", recPreFail.Code, recPreFail.Body.String())
 	}
-	qrTok := computePresensiQRToken(time.Now().Unix()/30 - 1)
+	qrTok := computePresensiQRToken(time.Now().Unix() / 30)
 	recPreOK := httptest.NewRecorder()
 	router.ServeHTTP(recPreOK, httptest.NewRequest("POST", "/api/presensi", strings.NewReader(`{"username":"kasir1","pin":"123456","type":"masuk","token":"`+qrTok+`"}`)))
 	if recPreOK.Code != http.StatusOK {

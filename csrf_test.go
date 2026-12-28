@@ -159,6 +159,7 @@ func TestRequireCSRFMiddleware(t *testing.T) {
 func TestRouterCSRFRoutes(t *testing.T) {
 	mockDB, err := sql.Open("sqlite", ":memory:")
 	if err == nil {
+		mockDB.SetMaxOpenConns(1)
 		oldDB := db
 		db = mockDB
 		defer func() {

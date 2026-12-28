@@ -16,6 +16,7 @@ func TestCSVExportEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to open mock sqlite: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	defer mockDB.Close()
 
 	oldDB := db

@@ -46,6 +46,9 @@ func TestCheckAPIConnectivity_UnreachableHost(t *testing.T) {
 	}()
 
 	mockDB, _ := sql.Open("sqlite", ":memory:")
+	if mockDB != nil {
+		mockDB.SetMaxOpenConns(1)
+	}
 	defer mockDB.Close()
 
 	cloudDB = mockDB
@@ -99,6 +102,7 @@ func TestCheckAPIConnectivity_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to open mock in-memory db: %v", err)
 	}
+	mockDB.SetMaxOpenConns(1)
 	defer mockDB.Close()
 
 	cloudDB = mockDB
@@ -141,6 +145,9 @@ func TestCheckAPIConnectivity_HealthURL(t *testing.T) {
 
 	_, portStr, _ := net.SplitHostPort(listener.Addr().String())
 	mockDB, _ := sql.Open("sqlite", ":memory:")
+	if mockDB != nil {
+		mockDB.SetMaxOpenConns(1)
+	}
 	defer mockDB.Close()
 
 	cloudDB = mockDB

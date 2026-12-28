@@ -99,6 +99,9 @@ func TestExecuteSelfUpdate_SuccessAndChecksumFailure(t *testing.T) {
 		updateManifestURL = origManifestURL
 		minUpdateBinarySize = origMinSize
 		AppVersion = origVersion
+		updateMu.Lock()
+		updateInProgress = false
+		updateMu.Unlock()
 	}()
 
 	AppVersion = "2.2.0"
