@@ -35,6 +35,50 @@ import {
   Trash2,
 } from 'lucide-react'
 
+function classifySyncError(rawError?: string): {
+  tone: 'amber' | 'rose'
+  message: string
+  detail?: string
+} | null {
+  if (!rawError || !rawError.trim()) return null
+  const lower = rawError.toLowerCase()
+  const isOffline =
+    lower.includes('no such host') ||
+    lower.includes('unreachable') ||
+    lower.includes('dial tcp') ||
+    lower.includes('timeout') ||
+    lower.includes('offline') ||
+    lower.includes('connection refused') ||
+    lower.includes('connection reset') ||
+    lower.includes('eof') ||
+    lower.includes('dns')
+  if (isOffline) {
+    return {
+      tone: 'amber',
+      message:
+        'Tidak ada koneksi internet. Data tetap aman tersimpan di PC ini dan akan otomatis tersinkron saat internet kembali.',
+    }
+  }
+  const isAuth =
+    lower.includes('401') ||
+    lower.includes('unauthorized') ||
+    lower.includes('forbidden') ||
+    lower.includes('invalid token') ||
+    lower.includes('jwt')
+  if (isAuth) {
+    return {
+      tone: 'rose',
+      message:
+        'Koneksi cloud ditolak (token tidak valid atau kedaluwarsa). Periksa ulang config.json.',
+    }
+  }
+  return {
+    tone: 'rose',
+    message: 'Kendala sinkronisasi cloud. Data lokal tetap aman.',
+    detail: rawError,
+  }
+}
+
 export const SystemSettings: React.FC = () => {
   const queryClient = useQueryClient()
   const restoreFileInputRef = useRef<HTMLInputElement>(null)
@@ -332,11 +376,31 @@ export const SystemSettings: React.FC = () => {
             <p className="text-xs text-slate-400">
               Antrean data tertunda: <span className="font-bold text-slate-700">{syncStatus?.pending_count || 0} entri</span> • Sinkronisasi terakhir: {syncStatus?.last_sync || '-'}
             </p>
-            {syncStatus?.last_error && (
-              <div className="mt-2 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-medium break-all">
-                Error terakhir: {syncStatus.last_error}
-              </div>
-            )}
+            {(() => {
+              const syncNotice = classifySyncError(syncStatus?.last_error)
+              if (!syncNotice) return null
+              return (
+                <div
+                  className={`mt-2 px-3 py-2 rounded-lg border text-[11px] font-medium ${
+                    syncNotice.tone === 'amber'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  <p>{syncNotice.message}</p>
+                  {syncNotice.detail && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-[10px] underline opacity-80">
+                        Detail teknis
+                      </summary>
+                      <p className="mt-1 font-mono text-[10px] break-all opacity-90">
+                        {syncNotice.detail}
+                      </p>
+                    </details>
+                  )}
+                </div>
+              )
+            })()}
           </div>
         </div>
 
