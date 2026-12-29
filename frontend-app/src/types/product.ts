@@ -1,6 +1,7 @@
 export interface Product {
   id: number;
   sku: string;
+  planogram?: string;
   name: string;
   description?: string;
   price: number;

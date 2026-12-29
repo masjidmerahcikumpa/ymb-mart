@@ -94,6 +94,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     const match = productsList.find(
       (p) =>
         (p.barcode && p.barcode.toLowerCase() === cleaned) ||
+        (p.planogram && p.planogram.toLowerCase().includes(cleaned)) ||
         p.sku.toLowerCase() === cleaned ||
         p.name.toLowerCase().includes(cleaned)
     );
@@ -259,7 +260,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
                 <View style={styles.productRow}>
                   {scannedProduct.imageUrl ? (
-                    <Image source={{ uri: scannedProduct.imageUrl }} style={styles.prodThumb} />
+                    <Image source={{ uri: scannedProduct.imageUrl }} style={styles.prodThumb} resizeMode="contain" />
                   ) : (
                     <View style={styles.prodThumbPlaceholder}>
                       <Text style={{ fontSize: 24 }}>📦</Text>
@@ -337,7 +338,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             <View style={styles.manualInputRow}>
               <TextInput
                 style={styles.manualInput}
-                placeholder="Atau ketik angka barcode / SKU..."
+                placeholder="Atau ketik angka barcode / Planogram..."
                 placeholderTextColor="#94A3B8"
                 value={manualCode}
                 onChangeText={setManualCode}

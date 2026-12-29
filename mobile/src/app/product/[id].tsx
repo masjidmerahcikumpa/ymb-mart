@@ -230,7 +230,7 @@ export default function ProductDetailScreen() {
         {/* Product Hero Image */}
         <View style={styles.imageBox}>
           {product.imageUrl ? (
-            <Image source={{ uri: product.imageUrl }} style={styles.image} resizeMode="cover" />
+            <Image source={{ uri: product.imageUrl }} style={styles.image} resizeMode="contain" />
           ) : (
             <View style={styles.placeholder}>
               <Text style={{ fontSize: 60 }}>📦</Text>
@@ -313,8 +313,8 @@ export default function ProductDetailScreen() {
             {product.description || 'Produk kualitas pilihan terbaik dari BMart. Dijamin higienis, halal, dan amanah.'}
           </Text>
           <View style={styles.specRow}>
-            <Text style={styles.specLabel}>Kode SKU</Text>
-            <Text style={styles.specValue}>{product.sku}</Text>
+            <Text style={styles.specLabel}>Planogram</Text>
+            <Text style={styles.specValue}>{product.planogram || '-'}</Text>
           </View>
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>Barcode Toko</Text>
@@ -431,7 +431,8 @@ const styles = StyleSheet.create({
   imageBox: {
     width: '100%',
     height: 280,
-    backgroundColor: '#F7FAFE',
+    backgroundColor: '#FFFFFF',
+    padding: 16,
     position: 'relative',
   },
   image: {

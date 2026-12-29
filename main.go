@@ -222,9 +222,10 @@ func generateID(prefix string, length int) string {
 }
 
 type Product struct {
-	ID            int     `json:"id"`
-	SKU           string  `json:"sku"`
-	Name          string  `json:"name"`
+	ID             int     `json:"id"`
+	SKU            string  `json:"sku"`
+	Planogram      string  `json:"planogram"`
+	Name           string  `json:"name"`
 	Description   string  `json:"description,omitempty"`
 	Price         int     `json:"price"`
 	Cost          int     `json:"cost,omitempty"`
@@ -419,10 +420,10 @@ func initDB() {
 		} else {
 			db.SetMaxOpenConns(10)
 			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless HTTPS: %s)\n", httpTursoURL)
-			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v8 is already applied
+			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v9 is already applied
 			var migrated int
-			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 8").Scan(&migrated); qErr == nil && migrated > 0 {
-				fmt.Printf("[POS] Schema v8 already applied on Turso; skipping cold-start migrations\n")
+			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 9").Scan(&migrated); qErr == nil && migrated > 0 {
+				fmt.Printf("[POS] Schema v9 already applied on Turso; skipping cold-start migrations\n")
 				return
 			}
 			go func() {
@@ -461,7 +462,7 @@ func initDB() {
 	tables := `
 	CREATE TABLE IF NOT EXISTS products (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+		sku TEXT UNIQUE NOT NULL, planogram TEXT DEFAULT '', name TEXT NOT NULL,
 		price INTEGER DEFAULT 0, cost INTEGER DEFAULT 0,
 		category TEXT DEFAULT 'Umum', stock INTEGER DEFAULT 0,
 		unit TEXT DEFAULT 'pcs', barcode TEXT DEFAULT '',
@@ -708,6 +709,7 @@ func initDB() {
 	db.Exec("ALTER TABLE products ADD COLUMN min_stock INTEGER DEFAULT 0")
 	db.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
 	db.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
+	db.Exec("ALTER TABLE products ADD COLUMN planogram TEXT DEFAULT ''")
 	db.Exec("ALTER TABLE products ADD COLUMN sync_status TEXT DEFAULT 'pending'")
 	db.Exec("ALTER TABLE transactions ADD COLUMN sync_status TEXT DEFAULT 'pending'")
 	db.Exec("ALTER TABLE shifts ADD COLUMN cash_in INTEGER DEFAULT 0")
@@ -779,7 +781,7 @@ func initDB() {
 	for _, sKey := range []string{"ad_title", "ad_marquee", "ad_desc", "receipt_footer"} {
 		db.Exec("UPDATE settings SET value=REPLACE(REPLACE(value, 'Baiturrahman Mart', 'BMart'), 'YMB Mart', 'BMart'), sync_status='pending' WHERE key=? AND (value LIKE '%Baiturrahman Mart%' OR value LIKE '%YMB Mart%')", sKey)
 	}
-	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (8,'v2.3.2','bmart_rebrand_full')")
+	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (9,'v2.3.26','add_planogram_column')")
 
 	// Start background Sync Engine ONLY AFTER all DDL migrations & seeds finish
 	if !isVercel && tursoURL != "" && tursoToken != "" {

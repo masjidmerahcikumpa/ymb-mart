@@ -28,6 +28,7 @@ func TestPerProductLowStockThreshold(t *testing.T) {
 		CREATE TABLE products (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			sku TEXT,
+			planogram TEXT DEFAULT '',
 			name TEXT,
 			category TEXT,
 			price INTEGER DEFAULT 0,

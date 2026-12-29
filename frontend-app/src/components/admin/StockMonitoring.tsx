@@ -129,9 +129,10 @@ export const StockMonitoring: React.FC = () => {
       if (search) {
         const q = search.toLowerCase()
         const matchName = p.name.toLowerCase().includes(q)
+        const matchPlanogram = p.planogram && p.planogram.toLowerCase().includes(q)
         const matchSku = p.sku && p.sku.toLowerCase().includes(q)
         const matchBarcode = p.barcode && p.barcode.toLowerCase().includes(q)
-        if (!matchName && !matchSku && !matchBarcode) return false
+        if (!matchName && !matchPlanogram && !matchSku && !matchBarcode) return false
       }
 
       return true
@@ -141,9 +142,9 @@ export const StockMonitoring: React.FC = () => {
   // Export CSV
   const handleExportCSV = () => {
     if (products.length === 0) return
-    const headers = ['SKU', 'Barcode', 'Nama Produk', 'Kategori', 'Stok', 'Satuan', 'Harga Beli (Cost)', 'Harga Jual (Price)', 'Total Aset (Cost x Stock)']
+    const headers = ['Planogram', 'Barcode', 'Nama Produk', 'Kategori', 'Stok', 'Satuan', 'Harga Beli (Cost)', 'Harga Jual (Price)', 'Total Aset (Cost x Stock)']
     const rows = products.map((p) => [
-      `"${p.sku || ''}"`,
+      `"${p.planogram || ''}"`,
       `"${p.barcode || ''}"`,
       `"${p.name}"`,
       `"${p.category || 'Lainnya'}"`,
@@ -195,10 +196,10 @@ export const StockMonitoring: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-            Total Item SKU Aktif
+            Total Item Produk Aktif
           </p>
           <h3 className="text-2xl font-black text-slate-800 font-mono mt-1">
-            {products.length} SKU
+            {products.length} Produk
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">Terdaftar dalam master produk</p>
         </div>
@@ -310,7 +311,7 @@ export const StockMonitoring: React.FC = () => {
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Cari SKU / Nama Produk..."
+              placeholder="Cari Planogram / Barcode / Nama Produk..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#8b1538]"
@@ -350,7 +351,7 @@ export const StockMonitoring: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-100/80 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200">
                 <tr>
-                  <th className="py-3 px-4">SKU</th>
+                  <th className="py-3 px-4">Planogram</th>
                   <th className="py-3 px-4">Nama Produk</th>
                   <th className="py-3 px-4">Kategori</th>
                   <th className="py-3 px-4 text-center">Sisa Stok</th>
@@ -381,7 +382,7 @@ export const StockMonitoring: React.FC = () => {
                   aiData.candidates.map((c) => (
                     <tr key={c.product_id} className="hover:bg-purple-50/40 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                        {c.sku}
+                        {c.planogram || '-'}
                       </td>
                       <td className="py-3 px-4 font-bold text-slate-800">
                         {c.name}
@@ -438,7 +439,7 @@ export const StockMonitoring: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-100/80 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200">
                 <tr>
-                  <th className="py-3 px-4">SKU / Barcode</th>
+                  <th className="py-3 px-4">Planogram / Barcode</th>
                   <th className="py-3 px-4">Nama Produk</th>
                   <th className="py-3 px-4">Kategori</th>
                   <th className="py-3 px-4 text-center">Sisa Stok</th>
@@ -478,8 +479,8 @@ export const StockMonitoring: React.FC = () => {
                         }`}
                       >
                         <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          <div>{p.sku}</div>
-                          {p.barcode && p.barcode !== p.sku && (
+                          <div>{p.planogram || '-'}</div>
+                          {p.barcode && (
                             <div className="text-[10px] text-slate-400">{p.barcode}</div>
                           )}
                         </td>
@@ -569,7 +570,7 @@ export const StockMonitoring: React.FC = () => {
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Produk Terpilih</p>
                 <h4 className="font-bold text-slate-900 text-sm mt-0.5">{adjustProduct.name}</h4>
                 <p className="text-xs text-slate-500 font-mono mt-0.5">
-                  SKU: {adjustProduct.sku} • Sisa Stok Sistem: <b className="text-slate-800">{adjustProduct.stock} {adjustProduct.unit || 'pcs'}</b>
+                  Planogram: {adjustProduct.planogram || '-'} • Sisa Stok Sistem: <b className="text-slate-800">{adjustProduct.stock} {adjustProduct.unit || 'pcs'}</b>
                 </p>
               </div>
 

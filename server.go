@@ -544,6 +544,50 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/icons.svg", staticDistFile("icons.svg", "image/svg+xml"))
 	mux.HandleFunc("/logo-bmart.png", staticDistFile("logo-bmart.png", "image/png"))
 
+	// Serve product packshot images (/products/*.png|jpg|webp) embedded in dist or from disk
+	mux.HandleFunc("/products/", func(w http.ResponseWriter, r *http.Request) {
+		assetName := strings.TrimPrefix(r.URL.Path, "/products/")
+		if assetName == "" || strings.Contains(assetName, "..") || strings.ContainsAny(assetName, `/\`) {
+			http.NotFound(w, r)
+			return
+		}
+		cleanName := filepath.Base(assetName)
+		if cleanName == "." || cleanName == ".." {
+			http.NotFound(w, r)
+			return
+		}
+
+		var data []byte
+		var err error
+		data, err = distFS.ReadFile("frontend_dist/products/" + cleanName)
+		if err != nil || len(data) == 0 {
+			dir := getDataDir()
+			if d, e := os.ReadFile(filepath.Join(dir, "frontend_dist", "products", cleanName)); e == nil {
+				data = d
+			} else if d, e := os.ReadFile(filepath.Join("frontend_dist", "products", cleanName)); e == nil {
+				data = d
+			}
+		}
+		if len(data) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+
+		ext := strings.ToLower(filepath.Ext(cleanName))
+		mime := "application/octet-stream"
+		switch ext {
+		case ".png":
+			mime = "image/png"
+		case ".jpg", ".jpeg":
+			mime = "image/jpeg"
+		case ".webp":
+			mime = "image/webp"
+		}
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.Write(data)
+	})
+
 	useModernUI := os.Getenv("USE_MODERN_UI") != "false" && os.Getenv("POS_UI") != "legacy"
 
 	if useModernUI {

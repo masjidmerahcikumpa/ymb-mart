@@ -29,7 +29,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onPress }) =>
       {/* Product Image & Badges */}
       <View style={styles.imageContainer}>
         {product.imageUrl ? (
-          <Image source={{ uri: product.imageUrl }} style={styles.image} resizeMode="cover" />
+          <Image source={{ uri: product.imageUrl }} style={styles.image} resizeMode="contain" />
         ) : (
           <View style={styles.imagePlaceholder}>
             <Text style={styles.placeholderEmoji}>📦</Text>
@@ -121,7 +121,8 @@ const styles = StyleSheet.create({
   imageContainer: {
     width: '100%',
     height: 120,
-    backgroundColor: '#F7FAFE',
+    backgroundColor: '#FFFFFF',
+    padding: 8,
     position: 'relative',
   },
   image: {

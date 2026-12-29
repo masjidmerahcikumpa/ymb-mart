@@ -413,7 +413,10 @@ export const POSScreen: React.FC = () => {
       }
 
       const match = products.find(
-        (p) => p.barcode === barcode || p.sku.toLowerCase() === barcode.toLowerCase()
+        (p) =>
+          p.barcode === barcode ||
+          p.sku.toLowerCase() === barcode.toLowerCase() ||
+          (p.planogram && p.planogram.toLowerCase() === barcode.toLowerCase())
       )
 
       if (match) {
@@ -456,7 +459,10 @@ export const POSScreen: React.FC = () => {
     if (!q) return
     e.preventDefault()
     const exactMatch = products.find(
-      (p) => p.barcode === q || p.sku.toLowerCase() === q.toLowerCase()
+      (p) =>
+        p.barcode === q ||
+        p.sku.toLowerCase() === q.toLowerCase() ||
+        (p.planogram && p.planogram.toLowerCase() === q.toLowerCase())
     )
     if (exactMatch) {
       handleAddProductChecked(exactMatch)
@@ -466,6 +472,7 @@ export const POSScreen: React.FC = () => {
     const nameMatches = products.filter(
       (p) =>
         p.name.toLowerCase().includes(q.toLowerCase()) ||
+        (p.planogram && p.planogram.toLowerCase().includes(q.toLowerCase())) ||
         p.sku.toLowerCase().includes(q.toLowerCase()) ||
         p.barcode.includes(q)
     )
@@ -921,7 +928,7 @@ export const POSScreen: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Scan Barcode (Arahkan Scanner) atau Ketik Nama / SKU (F2)..."
+                placeholder="Scan Barcode (Arahkan Scanner) atau Ketik Nama / Planogram (F2)..."
                 className="w-full pl-9 pr-8 py-2 bg-white rounded-lg border border-slate-300 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#8b1538] focus:border-transparent placeholder:text-slate-400"
                 autoFocus
               />
@@ -1223,7 +1230,7 @@ export const POSScreen: React.FC = () => {
             <div className="p-5 grid grid-cols-1 gap-2 text-xs">
               {[
                 ['F1', 'Tampilkan bantuan pintasan ini'],
-                ['F2', 'Fokus kotak pencarian / scan SKU'],
+                ['F2', 'Fokus kotak pencarian / scan barcode / Planogram'],
                 ['F3', 'Buka layanan digital E-Trans / PPOB'],
                 ['F4', 'Pilih / cari data Member'],
                 ['F6', 'Buka / Tutup Shift kasir'],

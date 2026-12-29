@@ -73,6 +73,7 @@ func TestCSVExportEndpoints(t *testing.T) {
 		CREATE TABLE products (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			sku TEXT,
+			planogram TEXT DEFAULT '',
 			barcode TEXT,
 			name TEXT,
 			category TEXT,
@@ -119,17 +120,17 @@ func TestCSVExportEndpoints(t *testing.T) {
 
 	// Insert test products
 	// P1: Normal stock
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-001', '8991', 'Indomie Goreng', 'Makanan', 'pcs', 2500, 3500, 50, 0, 0, 0, 0, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, planogram, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-001', 'A-02-B-01-2-5', '8991', 'Indomie Goreng', 'Makanan', 'pcs', 2500, 3500, 50, 0, 0, 0, 0, 1)`)
 	// P2: Low stock via global threshold (stock 5 <= 10)
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-002', '8992', 'Susu UHT 1L', 'Minuman', 'kotak', 15000, 20000, 5, 1, 0, 18000, 1, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, planogram, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-002', 'F-03-B-01-2-6', '8992', 'Susu UHT 1L', 'Minuman', 'kotak', 15000, 20000, 5, 1, 0, 18000, 1, 1)`)
 	// P3: Out of stock (stock 0)
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-003', '8993', 'Beras Ramos 5kg', 'Sembako', 'karung', 60000, 72000, 0, 0, 20, 0, 0, 1)`)
+	mockDB.Exec(`INSERT INTO products (sku, planogram, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-003', 'A-02-B-08-1-3', '8993', 'Beras Ramos 5kg', 'Sembako', 'karung', 60000, 72000, 0, 0, 20, 0, 0, 1)`)
 	// P4: Inactive product
-	mockDB.Exec(`INSERT INTO products (sku, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
-		VALUES ('SKU-004', '8994', 'Rokok Lama', 'Rokok', 'bungkus', 20000, 25000, 2, 0, 0, 0, 0, 0)`)
+	mockDB.Exec(`INSERT INTO products (sku, planogram, barcode, name, category, unit, cost, price, stock, reserved_stock, min_stock, promo_price, promo_active, active)
+		VALUES ('SKU-004', 'X-01-B-01-1-1', '8994', 'Rokok Lama', 'Rokok', 'bungkus', 20000, 25000, 2, 0, 0, 0, 0, 0)`)
 
 	// Register admin session for router testing
 	adminToken := "test-admin-csv-token"
@@ -266,7 +267,7 @@ func TestCSVExportEndpoints(t *testing.T) {
 		}
 
 		header := records[0]
-		if header[1] != "SKU" || header[3] != "Nama Produk" || header[12] != "Status Stok" {
+		if header[1] != "Planogram" || header[3] != "Nama Produk" || header[12] != "Status Stok" {
 			t.Errorf("Unexpected inventory header: %v", header)
 		}
 
@@ -275,28 +276,28 @@ func TestCSVExportEndpoints(t *testing.T) {
 			rowMap[row[1]] = row
 		}
 
-		// SKU-001: Indomie, stock 50 -> Status: Normal, Nilai Modal: 50 * 2500 = 125000
-		p1 := rowMap["SKU-001"]
+		// A-02-B-01-2-5 (SKU-001): Indomie, stock 50 -> Status: Normal, Nilai Modal: 50 * 2500 = 125000
+		p1 := rowMap["A-02-B-01-2-5"]
 		if p1[12] != "Normal" {
-			t.Errorf("Expected SKU-001 status Normal, got %s", p1[12])
+			t.Errorf("Expected A-02-B-01-2-5 status Normal, got %s", p1[12])
 		}
 		if p1[13] != "125000" {
-			t.Errorf("Expected SKU-001 total cost 125000, got %s", p1[13])
+			t.Errorf("Expected A-02-B-01-2-5 total cost 125000, got %s", p1[13])
 		}
 
-		// SKU-002: Susu, stock 5 <= 10 -> Status: Menipis, Promo: Aktif
-		p2 := rowMap["SKU-002"]
+		// F-03-B-01-2-6 (SKU-002): Susu, stock 5 <= 10 -> Status: Menipis, Promo: Aktif
+		p2 := rowMap["F-03-B-01-2-6"]
 		if p2[12] != "Menipis" {
-			t.Errorf("Expected SKU-002 status Menipis, got %s", p2[12])
+			t.Errorf("Expected F-03-B-01-2-6 status Menipis, got %s", p2[12])
 		}
 		if p2[15] != "Aktif" {
-			t.Errorf("Expected SKU-002 promo Aktif, got %s", p2[15])
+			t.Errorf("Expected F-03-B-01-2-6 promo Aktif, got %s", p2[15])
 		}
 
-		// SKU-003: Beras, stock 0 -> Status: Habis
-		p3 := rowMap["SKU-003"]
+		// A-02-B-08-1-3 (SKU-003): Beras, stock 0 -> Status: Habis
+		p3 := rowMap["A-02-B-08-1-3"]
 		if p3[12] != "Habis" {
-			t.Errorf("Expected SKU-003 status Habis, got %s", p3[12])
+			t.Errorf("Expected A-02-B-08-1-3 status Habis, got %s", p3[12])
 		}
 	}
 

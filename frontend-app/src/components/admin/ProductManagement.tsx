@@ -121,6 +121,7 @@ export const ProductManagement: React.FC = () => {
   // Product Form state
   const [formData, setFormData] = useState({
     sku: '',
+    planogram: '',
     barcode: '',
     name: '',
     category: 'Sembako',
@@ -141,6 +142,7 @@ export const ProductManagement: React.FC = () => {
       showErrorAlert('Format Tidak Valid', 'Silakan pilih file gambar (JPG, PNG, WebP).')
       return
     }
+    const isPng = file.type === 'image/png'
     const reader = new FileReader()
     reader.onload = () => {
       const img = new Image()
@@ -161,10 +163,12 @@ export const ProductManagement: React.FC = () => {
         canvas.height = height
         const ctx = canvas.getContext('2d')
         if (ctx) {
-          ctx.fillStyle = '#FFFFFF'
-          ctx.fillRect(0, 0, width, height)
+          if (!isPng) {
+            ctx.fillStyle = '#FFFFFF'
+            ctx.fillRect(0, 0, width, height)
+          }
           ctx.drawImage(img, 0, 0, width, height)
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.68)
+          const dataUrl = isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.68)
           setFormData((prev) => ({ ...prev, image_url: dataUrl }))
         }
       }
@@ -177,7 +181,8 @@ export const ProductManagement: React.FC = () => {
   const openAddModal = () => {
     setEditingProduct(null)
     setFormData({
-      sku: `SKU-${Date.now().toString().slice(-6)}`,
+      sku: '',
+      planogram: '',
       barcode: '',
       name: '',
       category: categories[0]?.name || 'Sembako',
@@ -197,6 +202,7 @@ export const ProductManagement: React.FC = () => {
     setEditingProduct(p)
     setFormData({
       sku: p.sku,
+      planogram: p.planogram || '',
       barcode: p.barcode || '',
       name: p.name,
       category: p.category,
@@ -214,14 +220,15 @@ export const ProductManagement: React.FC = () => {
 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.name.trim() || !formData.sku.trim()) {
-      showErrorAlert('Validasi Form', 'Nama dan SKU wajib diisi')
+    if (!formData.name.trim()) {
+      showErrorAlert('Validasi Form', 'Nama produk wajib diisi')
       return
     }
     productMutation.mutate({
       id: editingProduct?.id,
       payload: {
         sku: formData.sku,
+        planogram: formData.planogram.trim(),
         barcode: formData.barcode,
         name: formData.name,
         category: formData.category,
@@ -285,7 +292,7 @@ export const ProductManagement: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari nama produk, barcode, atau SKU..."
+              placeholder="Cari nama produk, barcode, atau Planogram..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
@@ -347,7 +354,7 @@ export const ProductManagement: React.FC = () => {
             <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <tr>
                 <th className="py-3 px-3">Produk</th>
-                <th className="py-3 px-3">SKU / Barcode</th>
+                <th className="py-3 px-3">Planogram / Barcode</th>
                 <th className="py-3 px-3">Kategori</th>
                 <th className="py-3 px-3 text-right">Harga Beli</th>
                 <th className="py-3 px-3 text-right">Harga Jual</th>
@@ -384,7 +391,7 @@ export const ProductManagement: React.FC = () => {
                             <img
                               src={p.image_url}
                               alt={p.name}
-                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50"
+                              className="w-9 h-9 rounded-lg object-contain p-0.5 border border-slate-200 shrink-0 bg-white"
                             />
                           ) : (
                             <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
@@ -401,8 +408,8 @@ export const ProductManagement: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 font-mono text-slate-500 text-[11px]">
-                        <div>{p.sku}</div>
+                      <td className="py-3 px-3 font-mono text-slate-600 text-[11px]">
+                        <div className="font-semibold text-slate-700">{p.planogram || '-'}</div>
                         {p.barcode && <div className="text-slate-400 text-[10px]">{p.barcode}</div>}
                       </td>
                       <td className="py-3 px-3">
@@ -516,12 +523,12 @@ export const ProductManagement: React.FC = () => {
             <form onSubmit={handleSaveProduct} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">SKU Produk *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Planogram / Lokasi Rak</label>
                   <input
                     type="text"
-                    required
-                    value={formData.sku}
-                    onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+                    placeholder="Contoh: A-02-B-01-2-5 atau F-02-B-01-4-4, G-01-B-01-3-4"
+                    value={formData.planogram}
+                    onChange={(e) => setFormData({ ...formData, planogram: e.target.value })}
                     className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#8b1538]"
                   />
                 </div>
@@ -559,7 +566,7 @@ export const ProductManagement: React.FC = () => {
                     <img
                       src={formData.image_url}
                       alt="Preview Produk"
-                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                      className="w-16 h-16 rounded-lg object-contain p-1 border border-slate-200 bg-white shrink-0"
                     />
                   ) : (
                     <div className="w-16 h-16 rounded-lg bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
@@ -837,7 +844,7 @@ export const ProductManagement: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm">Kartu Stok & Riwayat Mutasi</h3>
                 <p className="text-xs text-slate-300">
-                  {movementTargetProduct.name} ({movementTargetProduct.sku})
+                  {movementTargetProduct.name} ({movementTargetProduct.planogram || movementTargetProduct.barcode || movementTargetProduct.sku})
                 </p>
               </div>
               <button

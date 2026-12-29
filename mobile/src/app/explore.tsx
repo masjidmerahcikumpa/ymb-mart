@@ -261,7 +261,7 @@ export default function ExploreScreen() {
                       activeOpacity={0.85}
                     >
                       {product.imageUrl ? (
-                        <Image source={{ uri: product.imageUrl }} style={styles.productImg} resizeMode="cover" />
+                        <Image source={{ uri: product.imageUrl }} style={styles.productImg} resizeMode="contain" />
                       ) : (
                         <View style={styles.productImgFallback}>
                           <Text style={{ fontSize: 24 }}>📦</Text>
@@ -603,7 +603,8 @@ const styles = StyleSheet.create({
     height: 78,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
+    padding: 4,
     position: 'relative',
   },
   productImg: {

@@ -444,14 +444,15 @@ func pullMasterDataFromCloud() error {
 	hasPendingStockChanges := (pendingTx > 0) || (pendingInvMovements > 0) || 
 		(openOpnameSessions > 0) || (pendingOpnameSessions > 0) || (pendingOpnameItems > 0)
 
-	pRows, err := cloudDB.Query("SELECT id, sku, name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') FROM products")
+	cloudDB.Exec("ALTER TABLE products ADD COLUMN planogram TEXT DEFAULT ''")
+	pRows, err := cloudDB.Query("SELECT id, sku, COALESCE(planogram,''), name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') FROM products")
 	if err == nil {
 		defer pRows.Close()
 		for pRows.Next() {
 			var id, price, cost, stock, reservedStock, minStock, promoPrice, promoActive, active int
-			var sku, name, desc, cat, unit, barcode, imageURL string
+			var sku, planogram, name, desc, cat, unit, barcode, imageURL string
 			var taxRate float64
-			if err := pRows.Scan(&id, &sku, &name, &desc, &price, &cost, &cat, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL); err == nil {
+			if err := pRows.Scan(&id, &sku, &planogram, &name, &desc, &price, &cost, &cat, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL); err == nil {
 				// Protect local pending changes from being overwritten
 				var localID int
 				var localSyncStatus string
@@ -471,9 +472,9 @@ func pullMasterDataFromCloud() error {
 
 				if localID == 0 {
 					// Not found locally, insert new product from cloud
-					db.Exec(`INSERT INTO products (id, sku, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url, sync_status) 
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
-						id, sku, name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL)
+					db.Exec(`INSERT INTO products (id, sku, planogram, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url, sync_status) 
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+						id, sku, planogram, name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL)
 				} else {
 					// Check per-product opname protection (whether this specific item is in an active open opname session)
 					protectStock := hasPendingStockChanges
@@ -489,12 +490,12 @@ func pullMasterDataFromCloud() error {
 
 					if protectStock {
 						// Don't overwrite local stock if there are pending transactions, open opname sessions, or unpushed inventory movements
-						db.Exec(`UPDATE products SET name=?, description=?, price=?, cost=?, category=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
-							name, desc, price, cost, cat, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
+						db.Exec(`UPDATE products SET planogram=?, name=?, description=?, price=?, cost=?, category=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
+							planogram, name, desc, price, cost, cat, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
 					} else {
 						// Fully sync including stock & reserved_stock
-						db.Exec(`UPDATE products SET name=?, description=?, price=?, cost=?, category=?, stock=?, reserved_stock=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
-							name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
+						db.Exec(`UPDATE products SET planogram=?, name=?, description=?, price=?, cost=?, category=?, stock=?, reserved_stock=?, min_stock=?, unit=?, barcode=?, promo_price=?, promo_active=?, tax_rate=?, active=?, image_url=?, sync_status='synced' WHERE id=?`,
+							planogram, name, desc, price, cost, cat, stock, reservedStock, minStock, unit, barcode, promoPrice, promoActive, taxRate, active, imageURL, localID)
 					}
 				}
 			}
@@ -958,25 +959,27 @@ func pushLocalProductsToCloud() (map[int]bool, error) {
 	}
 
 	cloudDB.Exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''")
+	cloudDB.Exec("ALTER TABLE products ADD COLUMN planogram TEXT DEFAULT ''")
 	cloudDB.Exec("ALTER TABLE products ADD COLUMN reserved_stock INTEGER DEFAULT 0")
 	var pendingProducts []Product
-	rows, err := db.Query(`SELECT id, sku, name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') 
+	rows, err := db.Query(`SELECT id, sku, COALESCE(planogram,''), name, description, price, cost, category, stock, COALESCE(reserved_stock,0), min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, COALESCE(image_url,'') 
 		FROM products WHERE sync_status = 'pending'`)
 	if err != nil {
 		return pushedProductIDs, err
 	}
 	for rows.Next() {
 		var p Product
-		if err := rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL); err == nil {
+		if err := rows.Scan(&p.ID, &p.SKU, &p.Planogram, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL); err == nil {
 			pendingProducts = append(pendingProducts, p)
 		}
 	}
 	rows.Close()
 
 	for _, p := range pendingProducts {
-		_, cErr := cloudDB.Exec(`INSERT INTO products (sku, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		_, cErr := cloudDB.Exec(`INSERT INTO products (sku, planogram, name, description, price, cost, category, stock, reserved_stock, min_stock, unit, barcode, promo_price, promo_active, tax_rate, active, image_url)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(sku) DO UPDATE SET
+				planogram=excluded.planogram,
 				name=excluded.name,
 				description=excluded.description,
 				price=excluded.price,
@@ -992,7 +995,7 @@ func pushLocalProductsToCloud() (map[int]bool, error) {
 				tax_rate=excluded.tax_rate,
 				active=excluded.active,
 				image_url=excluded.image_url`,
-			p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.ReservedStock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.Active, p.ImageURL)
+			p.SKU, p.Planogram, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.ReservedStock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.Active, p.ImageURL)
 
 		if cErr == nil {
 			var cloudID int

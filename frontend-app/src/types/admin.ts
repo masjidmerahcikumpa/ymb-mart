@@ -70,6 +70,7 @@ export interface StockOpnameItem {
   session_id: number
   product_id: number
   product_sku: string
+  planogram?: string
   product_name: string
   sku?: string
   barcode: string
@@ -99,6 +100,7 @@ export interface UserAccount {
 export interface LowStockProduct {
   id: number
   sku: string
+  planogram?: string
   name: string
   stock: number
   category: string

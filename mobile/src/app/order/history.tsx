@@ -383,6 +383,7 @@ export default function OrderHistoryScreen() {
                       <Image
                         source={{ uri: firstItem.product.imageUrl }}
                         style={styles.itemThumb}
+                        resizeMode="contain"
                       />
                     ) : (
                       <View style={styles.itemThumbFallback}>

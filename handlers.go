@@ -891,9 +891,9 @@ func handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 // === Products ===
 func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 	isAdmin := r.URL.Query().Get("admin") == "1" && requireAuth(r, "admin")
-	q := "SELECT id,sku,name,description,price,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
+	q := "SELECT id,sku,COALESCE(planogram,''),name,description,price,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
 	if isAdmin {
-		q = "SELECT id,sku,name,description,price,cost,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
+		q = "SELECT id,sku,COALESCE(planogram,''),name,description,price,cost,category,stock,COALESCE(reserved_stock,0),min_stock,unit,barcode,promo_price,promo_active,tax_rate,active,COALESCE(image_url,'') FROM products WHERE active=1"
 	}
 	var args []interface{}
 	if cat := r.URL.Query().Get("category"); cat != "" && cat != "Semua" {
@@ -901,9 +901,9 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 		args = append(args, cat)
 	}
 	if search := r.URL.Query().Get("search"); search != "" {
-		q += " AND (name LIKE ? OR barcode LIKE ? OR sku LIKE ?)"
+		q += " AND (name LIKE ? OR barcode LIKE ? OR sku LIKE ? OR planogram LIKE ?)"
 		s := "%" + search + "%"
-		args = append(args, s, s, s)
+		args = append(args, s, s, s, s)
 	}
 	// Check open opname sessions before opening main product rows (avoids holding 2 connections with MaxOpenConns=1)
 	lockedOpnameProducts := make(map[int]bool)
@@ -934,7 +934,7 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		if isAdmin {
 			var p Product
-			rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL)
+			rows.Scan(&p.ID, &p.SKU, &p.Planogram, &p.Name, &p.Description, &p.Price, &p.Cost, &p.Category, &p.Stock, &p.ReservedStock, &p.MinStock, &p.Unit, &p.Barcode, &p.PromoPrice, &p.PromoActive, &p.TaxRate, &p.Active, &p.ImageURL)
 			onlineStock := p.Stock - p.ReservedStock - p.MinStock
 			if onlineStock < 0 {
 				onlineStock = 0
@@ -943,7 +943,7 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 			isLocked := lockedOpnameProducts[p.ID]
 			p.IsOpnameLocked = isLocked
 			products = append(products, map[string]interface{}{
-				"id": p.ID, "sku": p.SKU, "name": p.Name, "description": p.Description,
+				"id": p.ID, "sku": p.SKU, "planogram": p.Planogram, "name": p.Name, "description": p.Description,
 				"price": p.Price, "cost": p.Cost, "category": p.Category,
 				"stock": p.Stock, "reserved_stock": p.ReservedStock, "online_stock": onlineStock,
 				"min_stock": p.MinStock, "unit": p.Unit, "barcode": p.Barcode,
@@ -953,16 +953,16 @@ func handleGetProducts(w http.ResponseWriter, r *http.Request) {
 			})
 		} else {
 			var id, price, stock, reservedStock, minStock, promoPrice, promoActive, active int
-			var sku, name, description, category, unit, barcode, imageURL string
+			var sku, planogram, name, description, category, unit, barcode, imageURL string
 			var taxRate float64
-			rows.Scan(&id, &sku, &name, &description, &price, &category, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL)
+			rows.Scan(&id, &sku, &planogram, &name, &description, &price, &category, &stock, &reservedStock, &minStock, &unit, &barcode, &promoPrice, &promoActive, &taxRate, &active, &imageURL)
 			onlineStock := stock - reservedStock - minStock
 			if onlineStock < 0 {
 				onlineStock = 0
 			}
 			isLocked := lockedOpnameProducts[id]
 			products = append(products, map[string]interface{}{
-				"id": id, "sku": sku, "name": name, "description": description,
+				"id": id, "sku": sku, "planogram": planogram, "name": name, "description": description,
 				"price": price, "category": category,
 				"stock": stock, "reserved_stock": reservedStock, "online_stock": onlineStock,
 				"min_stock": minStock, "unit": unit, "barcode": barcode,
@@ -1006,10 +1006,14 @@ func handleAddProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.SKU = strings.TrimSpace(p.SKU)
+	p.Planogram = strings.TrimSpace(p.Planogram)
 	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" || p.SKU == "" {
-		jsonResponse(w, map[string]string{"error": "Nama dan SKU wajib diisi"}, 400)
+	if p.Name == "" {
+		jsonResponse(w, map[string]string{"error": "Nama produk wajib diisi"}, 400)
 		return
+	}
+	if p.SKU == "" {
+		p.SKU = fmt.Sprintf("SKU-%d", time.Now().UnixNano()%1000000000)
 	}
 	var count int
 	err := db.QueryRow("SELECT COUNT(*) FROM products WHERE sku = ?", p.SKU).Scan(&count)
@@ -1017,8 +1021,8 @@ func handleAddProduct(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "SKU '" + p.SKU + "' sudah terdaftar di sistem"}, 400)
 		return
 	}
-	_, err = db.Exec("INSERT INTO products (sku,name,description,price,cost,category,stock,min_stock,unit,barcode,promo_price,promo_active,tax_rate,image_url,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
-		p.SKU, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL)
+	_, err = db.Exec("INSERT INTO products (sku,planogram,name,description,price,cost,category,stock,min_stock,unit,barcode,promo_price,promo_active,tax_rate,image_url,sync_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
+		p.SKU, p.Planogram, p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL)
 	if err != nil {
 		logError("handleAddProduct", err)
 		jsonResponse(w, map[string]string{"error": "Gagal tambah produk: " + err.Error()}, 500)
@@ -1076,8 +1080,9 @@ func handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err := db.Exec("UPDATE products SET name=?,description=?,price=?,cost=?,category=?,stock=?,min_stock=?,unit=?,barcode=?,promo_price=?,promo_active=?,tax_rate=?,image_url=?,sync_status='pending' WHERE id=?",
-		p.Name, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL, id)
+	p.Planogram = strings.TrimSpace(p.Planogram)
+	_, err := db.Exec("UPDATE products SET name=?,planogram=?,description=?,price=?,cost=?,category=?,stock=?,min_stock=?,unit=?,barcode=?,promo_price=?,promo_active=?,tax_rate=?,image_url=?,sync_status='pending' WHERE id=?",
+		p.Name, p.Planogram, p.Description, p.Price, p.Cost, p.Category, p.Stock, p.MinStock, p.Unit, p.Barcode, p.PromoPrice, p.PromoActive, p.TaxRate, p.ImageURL, id)
 	if err != nil {
 		logError("handleUpdateProduct", err)
 		jsonResponse(w, map[string]string{"error": "Gagal update produk"}, 500)
@@ -3111,7 +3116,7 @@ func handleDailyReport(w http.ResponseWriter, r *http.Request) {
 
 // === Stock Report ===
 func handleStockReport(w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query("SELECT id,sku,name,category,stock,cost,price,unit,barcode FROM products WHERE active=1 ORDER BY category, name")
+	rows, err := db.Query("SELECT id,sku,COALESCE(planogram,''),name,category,stock,cost,price,unit,barcode FROM products WHERE active=1 ORDER BY category, name")
 	if err != nil {
 		logError("handleStockReport", err)
 		jsonResponse(w, []Product{}, 200)
@@ -3121,7 +3126,7 @@ func handleStockReport(w http.ResponseWriter, r *http.Request) {
 	var products []Product
 	for rows.Next() {
 		var p Product
-		rows.Scan(&p.ID, &p.SKU, &p.Name, &p.Category, &p.Stock, &p.Cost, &p.Price, &p.Unit, &p.Barcode)
+		rows.Scan(&p.ID, &p.SKU, &p.Planogram, &p.Name, &p.Category, &p.Stock, &p.Cost, &p.Price, &p.Unit, &p.Barcode)
 		products = append(products, p)
 	}
 	if products == nil {
@@ -3269,7 +3274,7 @@ func handleExportInventoryCSV(w http.ResponseWriter, r *http.Request) {
 
 	globalThreshold := getGlobalLowStockThreshold()
 
-	query := `SELECT id, sku, COALESCE(barcode, ''), name, COALESCE(category, 'Umum'), 
+	query := `SELECT id, COALESCE(planogram, ''), COALESCE(barcode, ''), name, COALESCE(category, 'Umum'), 
 		COALESCE(unit, 'pcs'), COALESCE(cost, 0), price, stock, 
 		COALESCE(reserved_stock, 0), COALESCE(min_stock, 0), 
 		COALESCE(promo_active, 0), COALESCE(promo_price, 0), active 
@@ -3318,7 +3323,7 @@ func handleExportInventoryCSV(w http.ResponseWriter, r *http.Request) {
 
 	header := []string{
 		"ID",
-		"SKU",
+		"Planogram",
 		"Barcode",
 		"Nama Produk",
 		"Kategori",
@@ -3343,9 +3348,9 @@ func handleExportInventoryCSV(w http.ResponseWriter, r *http.Request) {
 
 	for rows.Next() {
 		var id, cost, price, stock, reservedStock, minStock, promoActive, promoPrice, active int
-		var sku, barcode, name, cat, unit string
+		var planogram, barcode, name, cat, unit string
 
-		if err := rows.Scan(&id, &sku, &barcode, &name, &cat, &unit, &cost, &price,
+		if err := rows.Scan(&id, &planogram, &barcode, &name, &cat, &unit, &cost, &price,
 			&stock, &reservedStock, &minStock, &promoActive, &promoPrice, &active); err != nil {
 			continue
 		}
@@ -3382,7 +3387,7 @@ func handleExportInventoryCSV(w http.ResponseWriter, r *http.Request) {
 
 		record := []string{
 			strconv.Itoa(id),
-			sku,
+			planogram,
 			barcode,
 			name,
 			cat,
@@ -3899,9 +3904,9 @@ func handleRestockCandidates(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	var err error
 	if hasExplicitThreshold {
-		rows, err = db.Query("SELECT id,sku,name,stock,category,price,cost,COALESCE(min_stock,0) FROM products WHERE active=1 AND stock<=? ORDER BY stock", threshold)
+		rows, err = db.Query("SELECT id,sku,COALESCE(planogram,''),name,stock,category,price,cost,COALESCE(min_stock,0) FROM products WHERE active=1 AND stock<=? ORDER BY stock", threshold)
 	} else {
-		rows, err = db.Query("SELECT id,sku,name,stock,category,price,cost,COALESCE(min_stock,0) FROM products WHERE active=1 AND stock <= (CASE WHEN COALESCE(min_stock,0) > 0 THEN min_stock ELSE ? END) ORDER BY stock", threshold)
+		rows, err = db.Query("SELECT id,sku,COALESCE(planogram,''),name,stock,category,price,cost,COALESCE(min_stock,0) FROM products WHERE active=1 AND stock <= (CASE WHEN COALESCE(min_stock,0) > 0 THEN min_stock ELSE ? END) ORDER BY stock", threshold)
 	}
 	if err != nil {
 		logError("handleRestockCandidates", err)
@@ -3912,12 +3917,12 @@ func handleRestockCandidates(w http.ResponseWriter, r *http.Request) {
 	var candidates []map[string]interface{}
 	for rows.Next() {
 		var id, stock, price, cost, minStock int
-		var sku, name, category string
-		rows.Scan(&id, &sku, &name, &stock, &category, &price, &cost, &minStock)
+		var sku, planogram, name, category string
+		rows.Scan(&id, &sku, &planogram, &name, &stock, &category, &price, &cost, &minStock)
 		margin := 0
 		if cost > 0 { margin = ((price - cost) * 100) / cost }
 		candidates = append(candidates, map[string]interface{}{
-			"product_id": id, "sku": sku, "name": name,
+			"product_id": id, "sku": sku, "planogram": planogram, "name": name,
 			"stock": stock, "min_stock": minStock, "category": category,
 			"price": price, "cost": cost, "margin_pct": margin,
 		})
@@ -4128,15 +4133,15 @@ func handleAIReport(w http.ResponseWriter, r *http.Request) {
 
 	// Low stock items berdasarkan min_stock per produk / threshold global
 	threshold := getGlobalLowStockThreshold()
-	lowStockRows, lsErr := db.Query("SELECT id,sku,name,stock,category FROM products WHERE active=1 AND stock <= (CASE WHEN COALESCE(min_stock,0) > 0 THEN min_stock ELSE ? END) ORDER BY stock", threshold)
+	lowStockRows, lsErr := db.Query("SELECT id,sku,COALESCE(planogram,''),name,stock,category FROM products WHERE active=1 AND stock <= (CASE WHEN COALESCE(min_stock,0) > 0 THEN min_stock ELSE ? END) ORDER BY stock", threshold)
 	var lowStock []map[string]interface{}
 	if lsErr == nil {
 		for lowStockRows.Next() {
 			var id, stock int
-			var sku, name, category string
-			lowStockRows.Scan(&id, &sku, &name, &stock, &category)
+			var sku, planogram, name, category string
+			lowStockRows.Scan(&id, &sku, &planogram, &name, &stock, &category)
 			lowStock = append(lowStock, map[string]interface{}{
-				"product_id": id, "sku": sku, "name": name, "stock": stock, "category": category,
+				"product_id": id, "sku": sku, "planogram": planogram, "name": name, "stock": stock, "category": category,
 			})
 		}
 		lowStockRows.Close()
@@ -4750,7 +4755,7 @@ func handleGetStockOpname(w http.ResponseWriter, r *http.Request) {
 
 	// Get session items with product info
 	rows, err := db.Query(`
-		SELECT soi.id, soi.session_id, soi.product_id, p.name, p.sku, p.barcode, COALESCE(p.category, ''), COALESCE(p.unit, 'pcs'),
+		SELECT soi.id, soi.session_id, soi.product_id, p.name, p.sku, COALESCE(p.planogram, ''), p.barcode, COALESCE(p.category, ''), COALESCE(p.unit, 'pcs'),
 		       soi.system_qty, soi.physical_qty, soi.difference, soi.scanned_at, soi.user
 		FROM stock_opname_items soi
 		JOIN products p ON soi.product_id = p.id
@@ -4769,6 +4774,7 @@ func handleGetStockOpname(w http.ResponseWriter, r *http.Request) {
 		ProductID   int64   `json:"product_id"`
 		ProductName string  `json:"product_name"`
 		ProductSKU  string  `json:"product_sku"`
+		Planogram   string  `json:"planogram"`
 		Barcode     string  `json:"barcode"`
 		Category    string  `json:"category"`
 		Unit        string  `json:"unit"`
@@ -4784,7 +4790,7 @@ func handleGetStockOpname(w http.ResponseWriter, r *http.Request) {
 		var item ItemWithProduct
 		var scAt, usr sql.NullString
 		err := rows.Scan(&item.ID, &item.SessionID, &item.ProductID, &item.ProductName,
-			&item.ProductSKU, &item.Barcode, &item.Category, &item.Unit, &item.SystemQty, &item.PhysicalQty,
+			&item.ProductSKU, &item.Planogram, &item.Barcode, &item.Category, &item.Unit, &item.SystemQty, &item.PhysicalQty,
 			&item.Difference, &scAt, &usr)
 		if err != nil {
 			logError("handleGetStockOpname scan item", err)

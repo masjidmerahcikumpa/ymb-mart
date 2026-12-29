@@ -38,6 +38,7 @@ func setupWave1TestDB(t *testing.T) (*sql.DB, func()) {
 		CREATE TABLE products (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			sku TEXT UNIQUE NOT NULL,
+			planogram TEXT DEFAULT '',
 			name TEXT NOT NULL,
 			description TEXT DEFAULT '',
 			price INTEGER DEFAULT 0,

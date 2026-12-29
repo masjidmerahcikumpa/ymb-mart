@@ -756,6 +756,7 @@ export async function fetchStockReport(): Promise<Product[]> {
 export interface RestockCandidate {
   product_id: number
   sku: string
+  planogram?: string
   name: string
   stock: number
   category: string

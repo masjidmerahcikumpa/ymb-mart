@@ -721,7 +721,7 @@ export default function CartScreen() {
                 <View key={product.id} style={styles.itemRow}>
                   {/* Thumbnail */}
                   {product.imageUrl ? (
-                    <Image source={{ uri: product.imageUrl }} style={styles.itemImage} />
+                    <Image source={{ uri: product.imageUrl }} style={styles.itemImage} resizeMode="contain" />
                   ) : (
                     <View style={styles.itemPlaceholder}><Text style={{ fontSize: 20 }}>📦</Text></View>
                   )}

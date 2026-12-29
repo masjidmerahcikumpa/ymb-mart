@@ -90,6 +90,7 @@ export default function HomeScreen() {
     const matchesSearch =
       searchQuery.trim() === '' ||
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (p.planogram && p.planogram.toLowerCase().includes(searchQuery.toLowerCase())) ||
       p.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (p.barcode && p.barcode.includes(searchQuery));
 

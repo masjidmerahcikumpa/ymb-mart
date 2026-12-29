@@ -24,6 +24,7 @@ const REQUEST_TIMEOUT_MS = 20000;
 interface BackendProductRaw {
   id: number;
   sku: string;
+  planogram?: string;
   name: string;
   description?: string;
   price: number;
@@ -48,6 +49,18 @@ interface BackendCategoryRaw {
   icon: string;
 }
 
+function resolveProductImageUrl(rawUrl?: string): string {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) return '';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    return `${API_BASE_URL.replace(/\/+$/, '')}${trimmed}`;
+  }
+  return trimmed;
+}
+
 function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
   const promoActive = raw.promo_active === 1;
   const promoPrice = promoActive && raw.promo_price && raw.promo_price > 0 ? raw.promo_price : undefined;
@@ -67,6 +80,7 @@ function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
   return {
     id: raw.id,
     sku: raw.sku,
+    planogram: raw.planogram || '',
     name: raw.name,
     description: raw.description || `${raw.name} tersedia di BMart.`,
     price: raw.price,
@@ -80,7 +94,7 @@ function mapBackendProductToFrontend(raw: BackendProductRaw): Product {
     onlineStock,
     unit: raw.unit || 'pcs',
     barcode: raw.barcode || '',
-    imageUrl: typeof raw.image_url === 'string' ? raw.image_url.trim() : '',
+    imageUrl: resolveProductImageUrl(raw.image_url),
     isHalal: true,
     isBestSeller: onlineStock > 5,
   };

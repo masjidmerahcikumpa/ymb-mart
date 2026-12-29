@@ -33,8 +33,9 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
         const q = searchQuery.toLowerCase().trim()
         const matchName = p.name.toLowerCase().includes(q)
         const matchBarcode = p.barcode?.toLowerCase().includes(q)
+        const matchPlanogram = p.planogram?.toLowerCase().includes(q)
         const matchSku = p.sku?.toLowerCase().includes(q)
-        return matchName || matchBarcode || matchSku
+        return matchName || matchBarcode || matchPlanogram || matchSku
       }
       return true
     })

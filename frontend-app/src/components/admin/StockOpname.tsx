@@ -222,7 +222,7 @@ export const StockOpname: React.FC = () => {
           return `<tr>
             <td class="text-center">${idx + 1}</td>
             <td class="font-mono">${escHtml(item.barcode || '-')}</td>
-            <td class="font-mono">${escHtml(item.product_sku || item.sku || '-')}</td>
+            <td class="font-mono">${escHtml(item.planogram || '-')}</td>
             <td style="font-weight:600">${escHtml(item.product_name || item.name || '-')}</td>
             <td>${escHtml(item.category || '-')}</td>
             <td class="text-right font-mono">${item.system_qty}</td>
@@ -321,7 +321,7 @@ export const StockOpname: React.FC = () => {
         <tr>
           <th style="width:30px" class="text-center">No</th>
           <th style="width:110px">Barcode</th>
-          <th style="width:90px">SKU</th>
+          <th style="width:120px">Planogram</th>
           <th>Nama Produk</th>
           <th style="width:90px">Kategori</th>
           <th style="width:70px" class="text-right">Sistem</th>
@@ -423,15 +423,26 @@ export const StockOpname: React.FC = () => {
     applyMutation.mutate(activeSessionId)
   }
 
-  // Filter items in active session
-  const filteredItems = (sessionDetail?.items || []).filter((item: StockOpnameItem) => {
-    if (!itemSearch) return true
-    const q = itemSearch.toLowerCase()
-    const name = (item.product_name || item.name || '').toLowerCase()
-    const sku = (item.product_sku || item.sku || '').toLowerCase()
-    const barcode = (item.barcode || '').toLowerCase()
-    return name.includes(q) || sku.includes(q) || barcode.includes(q)
-  })
+  // Filter and sort items in active session (Planogram ascending, empty last, then Name)
+  const filteredItems = (sessionDetail?.items || [])
+    .filter((item: StockOpnameItem) => {
+      if (!itemSearch) return true
+      const q = itemSearch.toLowerCase()
+      const name = (item.product_name || item.name || '').toLowerCase()
+      const plano = (item.planogram || '').toLowerCase()
+      const sku = (item.product_sku || item.sku || '').toLowerCase()
+      const barcode = (item.barcode || '').toLowerCase()
+      return name.includes(q) || plano.includes(q) || sku.includes(q) || barcode.includes(q)
+    })
+    .slice()
+    .sort((a: StockOpnameItem, b: StockOpnameItem) => {
+      const pa = (a.planogram || '').trim()
+      const pb = (b.planogram || '').trim()
+      if (pa && !pb) return -1
+      if (!pa && pb) return 1
+      if (pa !== pb) return pa.localeCompare(pb)
+      return (a.product_name || a.name || '').localeCompare(b.product_name || b.name || '')
+    })
 
   // ================= VIEW: DETAIL SESI AKTIF =================
   if (activeSessionId) {
@@ -519,7 +530,7 @@ export const StockOpname: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Scan barcode rak atau ketik nama produk..."
+              placeholder="Scan barcode atau ketik nama produk / Planogram..."
               value={itemSearch}
               onChange={(e) => setItemSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
@@ -537,7 +548,7 @@ export const StockOpname: React.FC = () => {
               <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px] uppercase">
                 <tr>
                   <th className="py-3 px-3">Produk</th>
-                  <th className="py-3 px-3">SKU / Barcode</th>
+                  <th className="py-3 px-3">Planogram / Barcode</th>
                   <th className="py-3 px-3">Kategori</th>
                   <th className="py-3 px-3 text-center">Stok Sistem</th>
                   <th className="py-3 px-3 text-center">Stok Fisik Rak</th>
@@ -566,8 +577,8 @@ export const StockOpname: React.FC = () => {
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-3 font-semibold text-slate-800">{item.product_name || item.name}</td>
-                        <td className="py-3 px-3 font-mono text-slate-500 text-[11px]">
-                          <div>{item.product_sku || item.sku}</div>
+                        <td className="py-3 px-3 font-mono text-slate-600 text-[11px]">
+                          <div className="font-semibold text-slate-700">{item.planogram || '-'}</div>
                           {item.barcode && <div className="text-slate-400 text-[10px]">{item.barcode}</div>}
                         </td>
                         <td className="py-3 px-3">

@@ -30,12 +30,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAdd }) => {
       <div>
         {/* Product Image Thumbnail (when present) */}
         {product.image_url && (
-          <div className="w-full h-20 mb-2 rounded-lg overflow-hidden bg-slate-100 border border-slate-100">
+          <div className="w-full h-20 mb-2 rounded-lg overflow-hidden bg-slate-50 border border-slate-100 p-1">
             <img
               src={product.image_url}
               alt={product.name}
               loading="lazy"
-              className="w-full h-full object-cover"
+              className="w-full h-full object-contain"
             />
           </div>
         )}
@@ -65,9 +65,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAdd }) => {
           {product.name}
         </h3>
 
-        {/* SKU / Barcode Subtext */}
-        <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-          {product.barcode || product.sku}
+        {/* Planogram / Barcode Subtext */}
+        <p className="text-[10px] text-slate-400 mt-0.5 truncate font-mono">
+          {product.planogram || product.barcode || product.sku}
         </p>
       </div>
 
