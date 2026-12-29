@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Safe migration script to apply Planogram codes & real PNG image URLs to BMart SQLite/Turso DBs.
+Safe migration script to apply Planogram codes to BMart SQLite/Turso DBs (planogram-only).
 
 Modes:
   1) Dev preview seed (copies 133 active products from backup DB into dev SQLite and/or Turso Dev):
@@ -9,8 +9,8 @@ Modes:
        --sqlite ymb-mart.db \
        --turso-config config.json
 
-  2) Safe production patch (updates ONLY planogram and image_url by sku/barcode+name;
-     NEVER touches price, cost, stock, or name!):
+  2) Safe production patch (updates ONLY planogram by sku/barcode+name;
+     NEVER touches image_url, price, cost, stock, or name!):
      python scripts/apply_planogram_images.py \
        --sqlite path/to/prod/ymb-mart.db
 
@@ -108,7 +108,7 @@ def apply_sqlite(sqlite_path: str, manifest_by_sku: dict, seed_rows: list | None
         for row in seed_rows:
             m = manifest_by_sku.get(row["sku"], {})
             plano = m.get("planogram", "")
-            img_url = m.get("image_url", "") if m.get("has_image", True) else ""
+            img_url = row.get("image_url") or ""
             conn.execute(
                 """INSERT INTO products (
                     id, sku, planogram, name, description, price, cost, category,
@@ -139,28 +139,27 @@ def apply_sqlite(sqlite_path: str, manifest_by_sku: dict, seed_rows: list | None
             inserted += 1
         conn.execute("PRAGMA foreign_keys = ON")
         conn.commit()
-        print(f"[SQLite SEED] {sqlite_path}: inserted {inserted} active products from backup with planogram + image_url.")
+        print(f"[SQLite SEED] {sqlite_path}: inserted {inserted} active products from backup (planogram-only).")
     else:
         updated = 0
         not_found = []
         for sku, m in manifest_by_sku.items():
             plano = m.get("planogram", "")
-            img_url = m.get("image_url", "")
             cur = conn.execute(
-                "UPDATE products SET planogram=?, image_url=?, sync_status='pending' WHERE sku=?",
-                (plano, img_url, sku),
+                "UPDATE products SET planogram=?, sync_status='pending' WHERE sku=?",
+                (plano, sku),
             )
             if cur.rowcount == 0 and m.get("barcode"):
                 cur = conn.execute(
-                    "UPDATE products SET planogram=?, image_url=?, sync_status='pending' WHERE barcode=? AND name=?",
-                    (plano, img_url, m["barcode"], m["name"]),
+                    "UPDATE products SET planogram=?, sync_status='pending' WHERE barcode=? AND name=?",
+                    (plano, m["barcode"], m["name"]),
                 )
             if cur.rowcount > 0:
                 updated += cur.rowcount
             else:
                 not_found.append((sku, m["name"]))
         conn.commit()
-        print(f"[SQLite PATCH] {sqlite_path}: updated {updated} rows (prices/cost/stock untouched). Missing={len(not_found)}")
+        print(f"[SQLite PATCH] {sqlite_path}: updated {updated} rows (planogram-only; image_url/prices/cost/stock untouched). Missing={len(not_found)}")
         for nf in not_found[:10]:
             print("  NOT FOUND:", nf)
 
@@ -217,7 +216,7 @@ def apply_turso(config_path: str, manifest_by_sku: dict, seed_rows: list | None,
             for row in seed_rows[i : i + chunk_size]:
                 m = manifest_by_sku.get(row["sku"], {})
                 plano = m.get("planogram", "")
-                img_url = m.get("image_url", "")
+                img_url = row.get("image_url") or ""
                 batch.append(
                     (
                         """INSERT OR REPLACE INTO products (
@@ -263,8 +262,8 @@ def apply_turso(config_path: str, manifest_by_sku: dict, seed_rows: list | None,
             for sku, m in items[i : i + chunk_size]:
                 batch.append(
                     (
-                        "UPDATE products SET planogram=?, image_url=?, sync_status='synced' WHERE sku=?",
-                        [m.get("planogram", ""), m.get("image_url", ""), sku],
+                        "UPDATE products SET planogram=?, sync_status='synced' WHERE sku=?",
+                        [m.get("planogram", ""), sku],
                     )
                 )
             results = turso_exec_batch(pipeline_url, token, batch)
@@ -273,7 +272,7 @@ def apply_turso(config_path: str, manifest_by_sku: dict, seed_rows: list | None,
                     print("  [Turso ERR]", r["error"])
                 else:
                     updated += int(r.get("affected_row_count", 0))
-        print(f"[Turso PATCH] Updated {updated} rows (prices/cost/stock untouched).")
+        print(f"[Turso PATCH] Updated {updated} rows (planogram-only; image_url/prices/cost/stock untouched).")
 
     # Verification query
     res = turso_exec_batch(

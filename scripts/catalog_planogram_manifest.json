@@ -5,9 +5,7 @@
     "barcode": "711844110113",
     "name": "Kecap ABC 130ml",
     "category": "Lainnya",
-    "planogram": "A-02-B-01-2-5",
-    "image_file": "products/p1_kecap_abc_130ml.png",
-    "image_url": "/products/p1_kecap_abc_130ml.png"
+    "planogram": "A-02-B-01-2-5"
   },
   {
     "backup_id": 2,
@@ -15,9 +13,7 @@
     "barcode": "8990121011073",
     "name": "Kecap Bango 189gr",
     "category": "Lainnya",
-    "planogram": "A-02-B-02-2-5",
-    "image_file": "products/p2_kecap_bango_189gr.png",
-    "image_url": "/products/p2_kecap_bango_189gr.png"
+    "planogram": "A-02-B-02-2-5"
   },
   {
     "backup_id": 3,
@@ -25,9 +21,7 @@
     "barcode": "8999999593223",
     "name": "Kecap Bango 260gr",
     "category": "Lainnya",
-    "planogram": "A-02-B-03-2-5",
-    "image_file": "products/p3_kecap_bango_260gr.png",
-    "image_url": "/products/p3_kecap_bango_260gr.png"
+    "planogram": "A-02-B-03-2-5"
   },
   {
     "backup_id": 4,
@@ -35,9 +29,7 @@
     "barcode": "8992984910142",
     "name": "Saus Sambal Belibis 235ml",
     "category": "Lainnya",
-    "planogram": "A-02-B-04-2-5",
-    "image_file": "products/p4_saus_sambal_belibis_235ml.png",
-    "image_url": "/products/p4_saus_sambal_belibis_235ml.png"
+    "planogram": "A-02-B-04-2-5"
   },
   {
     "backup_id": 5,
@@ -45,9 +37,7 @@
     "barcode": "711844120013",
     "name": "Saus Sambal ABC 335ml",
     "category": "Lainnya",
-    "planogram": "A-02-B-05-2-5",
-    "image_file": "products/p5_saus_sambal_abc_335ml.png",
-    "image_url": "/products/p5_saus_sambal_abc_335ml.png"
+    "planogram": "A-02-B-05-2-5"
   },
   {
     "backup_id": 6,
@@ -55,9 +45,7 @@
     "barcode": "711844330108",
     "name": "Sarden ABC Pedas 155gr",
     "category": "Makanan",
-    "planogram": "A-02-B-06-2-5",
-    "image_file": "products/p6_sarden_abc_pedas_155gr.png",
-    "image_url": "/products/p6_sarden_abc_pedas_155gr.png"
+    "planogram": "A-02-B-06-2-5"
   },
   {
     "backup_id": 7,
@@ -65,9 +53,7 @@
     "barcode": "711844330009",
     "name": "Sarden ABC Tomat 155gr",
     "category": "Makanan",
-    "planogram": "A-02-B-07-2-5",
-    "image_file": "products/p7_sarden_abc_tomat_155gr.png",
-    "image_url": "/products/p7_sarden_abc_tomat_155gr.png"
+    "planogram": "A-02-B-07-2-5"
   },
   {
     "backup_id": 8,
@@ -75,9 +61,7 @@
     "barcode": "8993296210005",
     "name": "Terigu Segitiga Biru 1kg",
     "category": "Lainnya",
-    "planogram": "A-02-B-08-1-3",
-    "image_file": "products/p8_terigu_segitiga_biru_1kg.png",
-    "image_url": "/products/p8_terigu_segitiga_biru_1kg.png"
+    "planogram": "A-02-B-08-1-3"
   },
   {
     "backup_id": 9,
@@ -85,9 +69,7 @@
     "barcode": "8993093115008",
     "name": "Tepung Beras Rose Brand 500gr",
     "category": "Lainnya",
-    "planogram": "A-02-B-09-1-3",
-    "image_file": "products/p9_tepung_beras_rose_brand_500gr.png",
-    "image_url": "/products/p9_tepung_beras_rose_brand_500gr.png"
+    "planogram": "A-02-B-09-1-3"
   },
   {
     "backup_id": 10,
@@ -95,9 +77,7 @@
     "barcode": "8719200170995",
     "name": "Blue Band 200gr",
     "category": "Lainnya",
-    "planogram": "A-02-B-010-2-5",
-    "image_file": "products/p10_blue_band_200gr.png",
-    "image_url": "/products/p10_blue_band_200gr.png"
+    "planogram": "A-02-B-010-2-5"
   },
   {
     "backup_id": 11,
@@ -105,9 +85,7 @@
     "barcode": "8992628510158",
     "name": "Palmia 200gr",
     "category": "Lainnya",
-    "planogram": "A-02-B-011-2-5",
-    "image_file": "products/p11_palmia_200gr.png",
-    "image_url": "/products/p11_palmia_200gr.png"
+    "planogram": "A-02-B-011-2-5"
   },
   {
     "backup_id": 12,
@@ -115,9 +93,7 @@
     "barcode": "8992736925165",
     "name": "Tepung Sasa Kentucky 200gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-01-1-5",
-    "image_file": "products/p12_tepung_sasa_kentucky_200gr.png",
-    "image_url": "/products/p12_tepung_sasa_kentucky_200gr.png"
+    "planogram": "A-03-B-01-1-5"
   },
   {
     "backup_id": 13,
@@ -125,9 +101,7 @@
     "barcode": "8992736225401",
     "name": "Tepung Sasa Bakwan 210gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-02-1-5",
-    "image_file": "products/p13_tepung_sasa_bakwan_210gr.png",
-    "image_url": "/products/p13_tepung_sasa_bakwan_210gr.png"
+    "planogram": "A-03-B-02-1-5"
   },
   {
     "backup_id": 14,
@@ -135,9 +109,7 @@
     "barcode": "8992717781025",
     "name": "Sun Kara 65ml",
     "category": "Lainnya",
-    "planogram": "A-03-B-03-1-5",
-    "image_file": "products/p14_sun_kara_65ml.png",
-    "image_url": "/products/p14_sun_kara_65ml.png"
+    "planogram": "A-03-B-03-1-5"
   },
   {
     "backup_id": 15,
@@ -145,9 +117,7 @@
     "barcode": "8992717102509",
     "name": "Sun Kara 200ml",
     "category": "Lainnya",
-    "planogram": "A-03-B-04-1-5",
-    "image_file": "products/p15_sun_kara_200ml.png",
-    "image_url": "/products/p15_sun_kara_200ml.png"
+    "planogram": "A-03-B-04-1-5"
   },
   {
     "backup_id": 16,
@@ -155,9 +125,7 @@
     "barcode": "8993391311751",
     "name": "Garam Segitiga Emas 250gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-05-2-5",
-    "image_file": "products/p16_garam_segitiga_emas_250gr.png",
-    "image_url": "/products/p16_garam_segitiga_emas_250gr.png"
+    "planogram": "A-03-B-05-2-5"
   },
   {
     "backup_id": 17,
@@ -165,9 +133,7 @@
     "barcode": "8999999192150",
     "name": "Royco Ayam 90gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-06-1-5",
-    "image_file": "products/p17_royco_ayam_90gr.png",
-    "image_url": "/products/p17_royco_ayam_90gr.png"
+    "planogram": "A-03-B-06-1-5"
   },
   {
     "backup_id": 18,
@@ -175,9 +141,7 @@
     "barcode": "8999999640477",
     "name": "Royco Ayam 12 pcs",
     "category": "Lainnya",
-    "planogram": "A-03-B-07-2-5",
-    "image_file": "products/p18_royco_ayam_12_pcs.png",
-    "image_url": "/products/p18_royco_ayam_12_pcs.png"
+    "planogram": "A-03-B-07-2-5"
   },
   {
     "backup_id": 20,
@@ -185,9 +149,7 @@
     "barcode": "8999999192198",
     "name": "Royco Sapi 90gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-08-1-5",
-    "image_file": "products/p20_royco_sapi_90gr.png",
-    "image_url": "/products/p20_royco_sapi_90gr.png"
+    "planogram": "A-03-B-08-1-5"
   },
   {
     "backup_id": 21,
@@ -195,9 +157,7 @@
     "barcode": "8999999601348",
     "name": "Royco Sapi 12 pcs",
     "category": "Lainnya",
-    "planogram": "A-03-B-09-2-5",
-    "image_file": "products/p21_royco_sapi_12_pcs.png",
-    "image_url": "/products/p21_royco_sapi_12_pcs.png"
+    "planogram": "A-03-B-09-2-5"
   },
   {
     "backup_id": 22,
@@ -205,9 +165,7 @@
     "barcode": "8992770034168",
     "name": "Masako Ayam 250gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-010-1-5",
-    "image_file": "products/p22_masako_ayam_250gr.png",
-    "image_url": "/products/p22_masako_ayam_250gr.png"
+    "planogram": "A-03-B-010-1-5"
   },
   {
     "backup_id": 23,
@@ -215,9 +173,7 @@
     "barcode": "8992770033130",
     "name": "Masako Ayam 12 pcs",
     "category": "Lainnya",
-    "planogram": "A-03-B-011-2-5",
-    "image_file": "products/p23_masako_ayam_12_pcs.png",
-    "image_url": "/products/p23_masako_ayam_12_pcs.png"
+    "planogram": "A-03-B-011-2-5"
   },
   {
     "backup_id": 24,
@@ -225,9 +181,7 @@
     "barcode": "8992770034168",
     "name": "Masako Sapi 250gr",
     "category": "Lainnya",
-    "planogram": "A-03-B-012-1-5",
-    "image_file": "products/p24_masako_sapi_250gr.png",
-    "image_url": "/products/p24_masako_sapi_250gr.png"
+    "planogram": "A-03-B-012-1-5"
   },
   {
     "backup_id": 25,
@@ -235,9 +189,7 @@
     "barcode": "8992770033147",
     "name": "Masako Sapi 12 pcs",
     "category": "Lainnya",
-    "planogram": "A-03-B-013-2-5",
-    "image_file": "products/p25_masako_sapi_12_pcs.png",
-    "image_url": "/products/p25_masako_sapi_12_pcs.png"
+    "planogram": "A-03-B-013-2-5"
   },
   {
     "backup_id": 26,
@@ -245,9 +197,7 @@
     "barcode": "089686060027",
     "name": "Pop Mie Ayam",
     "category": "Makanan",
-    "planogram": "C-01-B-01-4-2-3",
-    "image_file": "products/p26_pop_mie_ayam.png",
-    "image_url": "/products/p26_pop_mie_ayam.png"
+    "planogram": "C-01-B-01-4-2-3"
   },
   {
     "backup_id": 27,
@@ -255,9 +205,7 @@
     "barcode": "089686060362",
     "name": "Pop Mie Soto",
     "category": "Makanan",
-    "planogram": "C-01-B-02-4-2-3",
-    "image_file": "products/p27_pop_mie_soto.png",
-    "image_url": "/products/p27_pop_mie_soto.png"
+    "planogram": "C-01-B-02-4-2-3"
   },
   {
     "backup_id": 28,
@@ -265,9 +213,7 @@
     "barcode": "089686060461",
     "name": "Pop Mie Kari",
     "category": "Makanan",
-    "planogram": "C-01-B-03-4-2-3",
-    "image_file": "products/p28_pop_mie_kari.png",
-    "image_url": "/products/p28_pop_mie_kari.png"
+    "planogram": "C-01-B-03-4-2-3"
   },
   {
     "backup_id": 29,
@@ -275,9 +221,7 @@
     "barcode": "089686060126",
     "name": "Pop Mie Baso",
     "category": "Makanan",
-    "planogram": "C-01-B-04-4-2-3",
-    "image_file": "products/p29_pop_mie_baso.png",
-    "image_url": "/products/p29_pop_mie_baso.png"
+    "planogram": "C-01-B-04-4-2-3"
   },
   {
     "backup_id": 30,
@@ -285,9 +229,7 @@
     "barcode": "089686010947",
     "name": "Indomie Goreng",
     "category": "Makanan",
-    "planogram": "C-02-B-01-3-9",
-    "image_file": "products/p30_indomie_goreng.png",
-    "image_url": "/products/p30_indomie_goreng.png"
+    "planogram": "C-02-B-01-3-9"
   },
   {
     "backup_id": 31,
@@ -295,9 +237,7 @@
     "barcode": "089686010015",
     "name": "Indomie Ayam Bawang",
     "category": "Makanan",
-    "planogram": "C-02-B-02-3-9",
-    "image_file": "products/p31_indomie_ayam_bawang.png",
-    "image_url": "/products/p31_indomie_ayam_bawang.png"
+    "planogram": "C-02-B-02-3-9"
   },
   {
     "backup_id": 32,
@@ -305,9 +245,7 @@
     "barcode": "089686010527",
     "name": "Indomie Kari Ayam",
     "category": "Makanan",
-    "planogram": "C-02-B-03-3-9",
-    "image_file": "products/p32_indomie_kari_ayam.png",
-    "image_url": "/products/p32_indomie_kari_ayam.png"
+    "planogram": "C-02-B-03-3-9"
   },
   {
     "backup_id": 33,
@@ -315,9 +253,7 @@
     "barcode": "089686010343",
     "name": "Indomie Soto",
     "category": "Makanan",
-    "planogram": "C-02-B-04-3-9",
-    "image_file": "products/p33_indomie_soto.png",
-    "image_url": "/products/p33_indomie_soto.png"
+    "planogram": "C-02-B-04-3-9"
   },
   {
     "backup_id": 34,
@@ -325,9 +261,7 @@
     "barcode": "089686010046",
     "name": "Indomie Ayam Spesial",
     "category": "Makanan",
-    "planogram": "C-03-B-01-2-9",
-    "image_file": "products/p34_indomie_ayam_spesial.png",
-    "image_url": "/products/p34_indomie_ayam_spesial.png"
+    "planogram": "C-03-B-01-2-9"
   },
   {
     "backup_id": 35,
@@ -335,9 +269,7 @@
     "barcode": "089686043860",
     "name": "Indomie Cabe Ijo Jumbo",
     "category": "Makanan",
-    "planogram": "C-03-B-02-2-8",
-    "image_file": "products/p35_indomie_cabe_ijo_jumbo.png",
-    "image_url": "/products/p35_indomie_cabe_ijo_jumbo.png"
+    "planogram": "C-03-B-02-2-8"
   },
   {
     "backup_id": 36,
@@ -345,9 +277,7 @@
     "barcode": "089686043433",
     "name": "Indomie Ayam Geprek",
     "category": "Makanan",
-    "planogram": "C-03-B-03-2-9",
-    "image_file": "products/p36_indomie_ayam_geprek.png",
-    "image_url": "/products/p36_indomie_ayam_geprek.png"
+    "planogram": "C-03-B-03-2-9"
   },
   {
     "backup_id": 37,
@@ -355,9 +285,7 @@
     "barcode": "089686043815",
     "name": "Indomie Mi Nyemek Banglahdese",
     "category": "Makanan",
-    "planogram": "C-03-B-04-2-8",
-    "image_file": "products/p37_indomie_mi_nyemek_banglahdese.png",
-    "image_url": "/products/p37_indomie_mi_nyemek_banglahdese.png"
+    "planogram": "C-03-B-04-2-8"
   },
   {
     "backup_id": 38,
@@ -365,9 +293,7 @@
     "barcode": "089686043204",
     "name": "Indomie Goreng Aceh",
     "category": "Makanan",
-    "planogram": "C-03-B-05-2-9",
-    "image_file": "products/p38_indomie_goreng_aceh.png",
-    "image_url": "/products/p38_indomie_goreng_aceh.png"
+    "planogram": "C-03-B-05-2-9"
   },
   {
     "backup_id": 39,
@@ -375,9 +301,7 @@
     "barcode": "089686910704",
     "name": "Indomie Goreng Rendang",
     "category": "Makanan",
-    "planogram": "C-03-B-06-2-9",
-    "image_file": "products/p39_indomie_goreng_rendang.png",
-    "image_url": "/products/p39_indomie_goreng_rendang.png"
+    "planogram": "C-03-B-06-2-9"
   },
   {
     "backup_id": 41,
@@ -385,9 +309,7 @@
     "barcode": "8998866200301",
     "name": "Mie Sedap Goreng",
     "category": "Makanan",
-    "planogram": "C-04-B-01-2-8",
-    "image_file": "products/p41_mie_sedap_goreng.png",
-    "image_url": "/products/p41_mie_sedap_goreng.png"
+    "planogram": "C-04-B-01-2-8"
   },
   {
     "backup_id": 42,
@@ -395,9 +317,7 @@
     "barcode": "8998866200325",
     "name": "Mie Sedap Soto",
     "category": "Makanan",
-    "planogram": "C-04-B-02-2-8",
-    "image_file": "products/p42_mie_sedap_soto.png",
-    "image_url": "/products/p42_mie_sedap_soto.png"
+    "planogram": "C-04-B-02-2-8"
   },
   {
     "backup_id": 43,
@@ -405,9 +325,7 @@
     "barcode": "8998866200318",
     "name": "Mie Sedap Ayam Bawang",
     "category": "Makanan",
-    "planogram": "C-04-B-03-2-8",
-    "image_file": "products/p43_mie_sedap_ayam_bawang.png",
-    "image_url": "/products/p43_mie_sedap_ayam_bawang.png"
+    "planogram": "C-04-B-03-2-8"
   },
   {
     "backup_id": 44,
@@ -415,9 +333,7 @@
     "barcode": "8998866200578",
     "name": "Mie Sedap Kari Spesial",
     "category": "Makanan",
-    "planogram": "C-04-B-04-2-8",
-    "image_file": "products/p44_mie_sedap_kari_spesial.png",
-    "image_url": "/products/p44_mie_sedap_kari_spesial.png"
+    "planogram": "C-04-B-04-2-8"
   },
   {
     "backup_id": 45,
@@ -425,9 +341,7 @@
     "barcode": "8998866203104",
     "name": "Mie Sedap Laksa Singapore",
     "category": "Makanan",
-    "planogram": "C-04-B-05-2-8",
-    "image_file": "products/p45_mie_sedap_laksa_singapore.png",
-    "image_url": "/products/p45_mie_sedap_laksa_singapore.png"
+    "planogram": "C-04-B-05-2-8"
   },
   {
     "backup_id": 46,
@@ -435,9 +349,7 @@
     "barcode": "8998866202343",
     "name": "Mie Sedap Korean Spicy",
     "category": "Makanan",
-    "planogram": "C-04-B-06-2-8",
-    "image_file": "products/p46_mie_sedap_korean_spicy.png",
-    "image_url": "/products/p46_mie_sedap_korean_spicy.png"
+    "planogram": "C-04-B-06-2-8"
   },
   {
     "backup_id": 47,
@@ -445,9 +357,7 @@
     "barcode": "8998866200899",
     "name": "Mie Sukses Ayam Bawang Isi 2",
     "category": "Makanan",
-    "planogram": "C-05-B-01-3-5",
-    "image_file": "products/p47_mie_sukses_ayam_bawang_isi_2.png",
-    "image_url": "/products/p47_mie_sukses_ayam_bawang_isi_2.png"
+    "planogram": "C-05-B-01-3-5"
   },
   {
     "backup_id": 48,
@@ -455,9 +365,7 @@
     "barcode": "089686017748",
     "name": "Sarimie Goreng Kremes Isi 2",
     "category": "Makanan",
-    "planogram": "C-05-B-02-3-5",
-    "image_file": "products/p48_sarimie_goreng_kremes_isi_2.png",
-    "image_url": "/products/p48_sarimie_goreng_kremes_isi_2.png"
+    "planogram": "C-05-B-02-3-5"
   },
   {
     "backup_id": 49,
@@ -465,9 +373,7 @@
     "barcode": "089686018059",
     "name": "Sarimie Ayam Bawang Isi 2",
     "category": "Makanan",
-    "planogram": "C-05-B-03-3-5",
-    "image_file": "products/p49_sarimie_ayam_bawang_isi_2.png",
-    "image_url": "/products/p49_sarimie_ayam_bawang_isi_2.png"
+    "planogram": "C-05-B-03-3-5"
   },
   {
     "backup_id": 50,
@@ -475,9 +381,7 @@
     "barcode": "089686018011",
     "name": "Sarimie Baso Sapi Isi 2",
     "category": "Makanan",
-    "planogram": "C-05-B-04-3-5",
-    "image_file": "products/p50_sarimie_baso_sapi_isi_2.png",
-    "image_url": "/products/p50_sarimie_baso_sapi_isi_2.png"
+    "planogram": "C-05-B-04-3-5"
   },
   {
     "backup_id": 52,
@@ -485,9 +389,7 @@
     "barcode": "8993118938216",
     "name": "Mie Superior",
     "category": "Makanan",
-    "planogram": "C-06-B-01-3-3",
-    "image_file": "products/p52_mie_superior.png",
-    "image_url": "/products/p52_mie_superior.png"
+    "planogram": "C-06-B-01-3-3"
   },
   {
     "backup_id": 53,
@@ -495,9 +397,7 @@
     "barcode": "089686000061",
     "name": "Mie Telur Cap 3 Ayam",
     "category": "Makanan",
-    "planogram": "C-06-B-02-3-5",
-    "image_file": "products/p53_mie_telur_cap_3_ayam.png",
-    "image_url": "/products/p53_mie_telur_cap_3_ayam.png"
+    "planogram": "C-06-B-02-3-5"
   },
   {
     "backup_id": 54,
@@ -505,9 +405,7 @@
     "barcode": "8993093665121",
     "name": "Bihun Jagung Rose Brand",
     "category": "Makanan",
-    "planogram": "C-06-B-03-2-5",
-    "image_file": "products/p54_bihun_jagung_rose_brand.png",
-    "image_url": "/products/p54_bihun_jagung_rose_brand.png"
+    "planogram": "C-06-B-03-2-5"
   },
   {
     "backup_id": 55,
@@ -515,9 +413,7 @@
     "barcode": "8997004060470",
     "name": "Bihun Jagung Cap Tanam Jagung",
     "category": "Makanan",
-    "planogram": "C-06-B-04-1-4",
-    "image_file": "products/p55_bihun_jagung_cap_tanam_jagung.png",
-    "image_url": "/products/p55_bihun_jagung_cap_tanam_jagung.png"
+    "planogram": "C-06-B-04-1-4"
   },
   {
     "backup_id": 56,
@@ -525,9 +421,7 @@
     "barcode": "8997004060241",
     "name": "Bihun Jagung Cap Panen Jagung",
     "category": "Makanan",
-    "planogram": "C-06-B-05-1-7",
-    "image_file": "products/p56_bihun_jagung_cap_panen_jagung.png",
-    "image_url": "/products/p56_bihun_jagung_cap_panen_jagung.png"
+    "planogram": "C-06-B-05-1-7"
   },
   {
     "backup_id": 57,
@@ -535,9 +429,7 @@
     "barcode": "8997032680862",
     "name": "Taro Seaweed 115gr",
     "category": "Snack",
-    "planogram": "D-01-B-01-2-3",
-    "image_file": "products/p57_taro_seaweed_115gr.png",
-    "image_url": "/products/p57_taro_seaweed_115gr.png"
+    "planogram": "D-01-B-01-2-3"
   },
   {
     "backup_id": 58,
@@ -545,9 +437,7 @@
     "barcode": "8994462790109",
     "name": "Cheetos Jagung Bakar Keju 120gr",
     "category": "Snack",
-    "planogram": "D-01-B-02-1-4",
-    "image_file": "products/p58_cheetos_jagung_bakar_keju_120gr.png",
-    "image_url": "/products/p58_cheetos_jagung_bakar_keju_120gr.png"
+    "planogram": "D-01-B-02-1-4"
   },
   {
     "backup_id": 59,
@@ -555,9 +445,7 @@
     "barcode": "8993027121600",
     "name": "HappyTos Tortilla Chips 140gr",
     "category": "Snack",
-    "planogram": "D-01-B-04-1-4",
-    "image_file": "products/p59_happytos_tortilla_chips_140gr.png",
-    "image_url": "/products/p59_happytos_tortilla_chips_140gr.png"
+    "planogram": "D-01-B-04-1-4"
   },
   {
     "backup_id": 60,
@@ -565,9 +453,7 @@
     "barcode": "8993027111601",
     "name": "Happytos Corn Chips 140gr",
     "category": "Snack",
-    "planogram": "D-01-B-05-1-4",
-    "image_file": "products/p60_happytos_corn_chips_140gr.png",
-    "image_url": "/products/p60_happytos_corn_chips_140gr.png"
+    "planogram": "D-01-B-05-1-4"
   },
   {
     "backup_id": 61,
@@ -575,9 +461,7 @@
     "barcode": "8994462790116",
     "name": "Cheetos Keju 120gr",
     "category": "Snack",
-    "planogram": "D-01-B-03-1-4",
-    "image_file": "products/p61_cheetos_keju_120gr.png",
-    "image_url": "/products/p61_cheetos_keju_120gr.png"
+    "planogram": "D-01-B-03-1-4"
   },
   {
     "backup_id": 62,
@@ -585,9 +469,7 @@
     "barcode": "089686598056",
     "name": "Chitato Sapi Panggang 65gr",
     "category": "Snack",
-    "planogram": "D-02-B-01-1-4, D-03-B-01-1-4",
-    "image_file": "products/p62_chitato_sapi_panggang_65gr.png",
-    "image_url": "/products/p62_chitato_sapi_panggang_65gr.png"
+    "planogram": "D-02-B-01-1-4, D-03-B-01-1-4"
   },
   {
     "backup_id": 63,
@@ -595,9 +477,7 @@
     "barcode": "089686732030",
     "name": "Chitato Lite 65gr",
     "category": "Snack",
-    "planogram": "D-02-B-02-1-4, D-03-B-02-1-4",
-    "image_file": "products/p63_chitato_lite_65gr.png",
-    "image_url": "/products/p63_chitato_lite_65gr.png"
+    "planogram": "D-02-B-02-1-4, D-03-B-02-1-4"
   },
   {
     "backup_id": 64,
@@ -605,9 +485,7 @@
     "barcode": "8996196000950",
     "name": "Piattos Sapi Panggang 65gr",
     "category": "Snack",
-    "planogram": "D-02-B-03-1-4, D-03-B-03-1-4",
-    "image_file": "products/p64_piattos_sapi_panggang_65gr.png",
-    "image_url": "/products/p64_piattos_sapi_panggang_65gr.png"
+    "planogram": "D-02-B-03-1-4, D-03-B-03-1-4"
   },
   {
     "backup_id": 66,
@@ -615,9 +493,7 @@
     "barcode": "8996196002954",
     "name": "Piattos Rumput Laut 65gr",
     "category": "Snack",
-    "planogram": "D-02-B-04-1-4, D-03-B-04-1-4",
-    "image_file": "products/p66_piattos_rumput_laut_65gr.png",
-    "image_url": "/products/p66_piattos_rumput_laut_65gr.png"
+    "planogram": "D-02-B-04-1-4, D-03-B-04-1-4"
   },
   {
     "backup_id": 67,
@@ -625,9 +501,7 @@
     "barcode": "089686590043",
     "name": "Chiki Balls 50gr",
     "category": "Snack",
-    "planogram": "D-02-B-05-1-4, D-03-B-05-1-4",
-    "image_file": "products/p67_chiki_balls_50gr.png",
-    "image_url": "/products/p67_chiki_balls_50gr.png"
+    "planogram": "D-02-B-05-1-4, D-03-B-05-1-4"
   },
   {
     "backup_id": 68,
@@ -635,9 +509,7 @@
     "barcode": "8997004301184",
     "name": "Oishi Udang Pedas 60gr",
     "category": "Snack",
-    "planogram": "D-02-B-06-1-4, D-03-B-06-1-4",
-    "image_file": "products/p68_oishi_udang_pedas_60gr.png",
-    "image_url": "/products/p68_oishi_udang_pedas_60gr.png"
+    "planogram": "D-02-B-06-1-4, D-03-B-06-1-4"
   },
   {
     "backup_id": 77,
@@ -645,9 +517,7 @@
     "barcode": "089686598018",
     "name": "Chitato Sapi Panggang 15gr",
     "category": "Snack",
-    "planogram": "D-04-B-01-1-6, D-05-B-01-1-7",
-    "image_file": "products/p77_chitato_sapi_panggang_15gr.png",
-    "image_url": "/products/p77_chitato_sapi_panggang_15gr.png"
+    "planogram": "D-04-B-01-1-6, D-05-B-01-1-7"
   },
   {
     "backup_id": 78,
@@ -655,9 +525,7 @@
     "barcode": "8996196005252",
     "name": "Piattos Barbeque 13gr",
     "category": "Snack",
-    "planogram": "D-04-B-02-1-6, D-05-B-02-1-7",
-    "image_file": "products/p78_piattos_barbeque_13gr.png",
-    "image_url": "/products/p78_piattos_barbeque_13gr.png"
+    "planogram": "D-04-B-02-1-6, D-05-B-02-1-7"
   },
   {
     "backup_id": 79,
@@ -665,9 +533,7 @@
     "barcode": "089686590197",
     "name": "Chiki Balls 16gr",
     "category": "Snack",
-    "planogram": "D-04-B-03-1-6, D-05-B-03-1-7",
-    "image_file": "products/p79_chiki_balls_16gr.png",
-    "image_url": "/products/p79_chiki_balls_16gr.png"
+    "planogram": "D-04-B-03-1-6, D-05-B-03-1-7"
   },
   {
     "backup_id": 80,
@@ -675,9 +541,7 @@
     "barcode": "089686611601",
     "name": "Qtela Barbeque 20gr",
     "category": "Snack",
-    "planogram": "D-04-B-04-1-6, D-05-B-04-1-7",
-    "image_file": "products/p80_qtela_barbeque_20gr.png",
-    "image_url": "/products/p80_qtela_barbeque_20gr.png"
+    "planogram": "D-04-B-04-1-6, D-05-B-04-1-7"
   },
   {
     "backup_id": 81,
@@ -685,9 +549,7 @@
     "barcode": "089686605037",
     "name": "Jetz Rasa Cokelat 18gr",
     "category": "Snack",
-    "planogram": "D-04-B-05-1-6, D-05-B-05-1-7",
-    "image_file": "products/p81_jetz_rasa_cokelat_18gr.png",
-    "image_url": "/products/p81_jetz_rasa_cokelat_18gr.png"
+    "planogram": "D-04-B-05-1-6, D-05-B-05-1-7"
   },
   {
     "backup_id": 82,
@@ -695,9 +557,7 @@
     "barcode": "8994834003950",
     "name": "French Fries 15gr",
     "category": "Snack",
-    "planogram": "D-04-B-06-2-6, D-05-B-05-2-7",
-    "image_file": "products/p82_french_fries_15gr.png",
-    "image_url": "/products/p82_french_fries_15gr.png"
+    "planogram": "D-04-B-06-2-6, D-05-B-05-2-7"
   },
   {
     "backup_id": 85,
@@ -705,9 +565,7 @@
     "barcode": "8994171101289",
     "name": "Luwak White Coffe 10pcs",
     "category": "Lainnya",
-    "planogram": "E-03-B-01-1-4",
-    "image_file": "products/p85_luwak_white_coffe_10pcs.png",
-    "image_url": "/products/p85_luwak_white_coffe_10pcs.png"
+    "planogram": "E-03-B-01-1-4"
   },
   {
     "backup_id": 86,
@@ -715,9 +573,7 @@
     "barcode": "8991002135376",
     "name": "Kapal Api Spesial Mix 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-04-1-4",
-    "image_file": "products/p86_kapal_api_spesial_mix_10pcs.png",
-    "image_url": "/products/p86_kapal_api_spesial_mix_10pcs.png"
+    "planogram": "E-02-B-04-1-4"
   },
   {
     "backup_id": 87,
@@ -725,9 +581,7 @@
     "barcode": "9311931201208",
     "name": "MaxTea Teh Tarik 10pcs",
     "category": "Lainnya",
-    "planogram": "E-03-B-02-1-5",
-    "image_file": "products/p87_maxtea_teh_tarik_10pcs.png",
-    "image_url": "/products/p87_maxtea_teh_tarik_10pcs.png"
+    "planogram": "E-03-B-02-1-5"
   },
   {
     "backup_id": 88,
@@ -735,9 +589,7 @@
     "barcode": "8996001440049",
     "name": "Energen Cokelat 10pcs",
     "category": "Lainnya",
-    "planogram": "E-03-B-03-1-5",
-    "image_file": "products/p88_energen_cokelat_10pcs.png",
-    "image_url": "/products/p88_energen_cokelat_10pcs.png"
+    "planogram": "E-03-B-03-1-5"
   },
   {
     "backup_id": 89,
@@ -745,9 +597,7 @@
     "barcode": "8992696521797",
     "name": "Milo 10pcs",
     "category": "Lainnya",
-    "planogram": "E-03-B-04-1-5",
-    "image_file": "products/p89_milo_10pcs.png",
-    "image_url": "/products/p89_milo_10pcs.png"
+    "planogram": "E-03-B-04-1-5"
   },
   {
     "backup_id": 90,
@@ -755,9 +605,7 @@
     "barcode": "9311931024036",
     "name": "Indocafe Coffeemix 10pcs",
     "category": "Lainnya",
-    "planogram": "E-03-B-05-1-5",
-    "image_file": "products/p90_indocafe_coffeemix_10pcs.png",
-    "image_url": "/products/p90_indocafe_coffeemix_10pcs.png"
+    "planogram": "E-03-B-05-1-5"
   },
   {
     "backup_id": 91,
@@ -765,9 +613,7 @@
     "barcode": "8996001431030",
     "name": "Bengbeng Drink",
     "category": "Lainnya",
-    "planogram": "E-03-B-06-1-4",
-    "image_file": "products/p91_bengbeng_drink.png",
-    "image_url": "/products/p91_bengbeng_drink.png"
+    "planogram": "E-03-B-06-1-4"
   },
   {
     "backup_id": 92,
@@ -775,9 +621,7 @@
     "barcode": "8999999195649",
     "name": "Teh SariWangi Kotak",
     "category": "Lainnya",
-    "planogram": "E-03-B-07-1-4",
-    "image_file": "products/p92_teh_sariwangi_kotak.png",
-    "image_url": "/products/p92_teh_sariwangi_kotak.png"
+    "planogram": "E-03-B-07-1-4"
   },
   {
     "backup_id": 93,
@@ -785,9 +629,7 @@
     "barcode": "8886007821242",
     "name": "Teh Sosro Celup Kotak",
     "category": "Lainnya",
-    "planogram": "E-03-B-08-1-4",
-    "image_file": "products/p93_teh_sosro_celup_kotak.png",
-    "image_url": "/products/p93_teh_sosro_celup_kotak.png"
+    "planogram": "E-03-B-08-1-4"
   },
   {
     "backup_id": 94,
@@ -795,9 +637,7 @@
     "barcode": "8991002101975",
     "name": "ABC Klepon 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-01-1-5",
-    "image_file": "products/p94_abc_klepon_10pcs.png",
-    "image_url": "/products/p94_abc_klepon_10pcs.png"
+    "planogram": "E-02-B-01-1-5"
   },
   {
     "backup_id": 95,
@@ -805,9 +645,7 @@
     "barcode": "8991002111004",
     "name": "ABC Kopi Susu 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-02-1-5",
-    "image_file": "products/p95_abc_kopi_susu_10pcs.png",
-    "image_url": "/products/p95_abc_kopi_susu_10pcs.png"
+    "planogram": "E-02-B-02-1-5"
   },
   {
     "backup_id": 96,
@@ -815,9 +653,7 @@
     "barcode": "8991002101890",
     "name": "ABC Kopi Mocca 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-03-1-4",
-    "image_file": "products/p96_abc_kopi_mocca_10pcs.png",
-    "image_url": "/products/p96_abc_kopi_mocca_10pcs.png"
+    "planogram": "E-02-B-03-1-4"
   },
   {
     "backup_id": 97,
@@ -825,9 +661,7 @@
     "barcode": "8998666001306",
     "name": "Torabika Creamy Latte 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-05-1-5",
-    "image_file": "products/p97_torabika_creamy_latte_10pcs.png",
-    "image_url": "/products/p97_torabika_creamy_latte_10pcs.png"
+    "planogram": "E-02-B-05-1-5"
   },
   {
     "backup_id": 98,
@@ -835,9 +669,7 @@
     "barcode": "8996001414002",
     "name": "Torabika Cappuccino",
     "category": "Lainnya",
-    "planogram": "E-02-B-06-1-3",
-    "image_file": "products/p98_torabika_cappuccino.png",
-    "image_url": "/products/p98_torabika_cappuccino.png"
+    "planogram": "E-02-B-06-1-3"
   },
   {
     "backup_id": 99,
@@ -845,9 +677,7 @@
     "barcode": "8991002133648",
     "name": "GoodDay Chococinno 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-07-1-5",
-    "image_file": "products/p99_goodday_chococinno_10pcs.png",
-    "image_url": "/products/p99_goodday_chococinno_10pcs.png"
+    "planogram": "E-02-B-07-1-5"
   },
   {
     "backup_id": 100,
@@ -855,9 +685,7 @@
     "barcode": "8991002133822",
     "name": "GoodDay Cappucinno 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-08-1-4",
-    "image_file": "products/p100_goodday_cappucinno_10pcs.png",
-    "image_url": "/products/p100_goodday_cappucinno_10pcs.png"
+    "planogram": "E-02-B-08-1-4"
   },
   {
     "backup_id": 102,
@@ -865,9 +693,7 @@
     "barcode": "8991002133624",
     "name": "GoodDay Mocacinno 10pcs",
     "category": "Lainnya",
-    "planogram": "E-02-B-09-1-5",
-    "image_file": "products/p102_goodday_mocacinno_10pcs.png",
-    "image_url": "/products/p102_goodday_mocacinno_10pcs.png"
+    "planogram": "E-02-B-09-1-5"
   },
   {
     "backup_id": 103,
@@ -875,9 +701,7 @@
     "barcode": "8993175539210",
     "name": "Nextar Brownies Cokelat",
     "category": "Snack",
-    "planogram": "E-07-B-01-2-12",
-    "image_file": "products/p103_nextar_brownies_cokelat.png",
-    "image_url": "/products/p103_nextar_brownies_cokelat.png"
+    "planogram": "E-07-B-01-2-12"
   },
   {
     "backup_id": 104,
@@ -885,9 +709,7 @@
     "barcode": "8996001304549",
     "name": "Slai Olai Stroberi 32gr",
     "category": "Snack",
-    "planogram": "E-07-B-02-1-10",
-    "image_file": "products/p104_slai_olai_stroberi_32gr.png",
-    "image_url": "/products/p104_slai_olai_stroberi_32gr.png"
+    "planogram": "E-07-B-02-1-10"
   },
   {
     "backup_id": 105,
@@ -895,9 +717,7 @@
     "barcode": "8993175535885",
     "name": "Nabati Wafer Cokelat",
     "category": "Snack",
-    "planogram": "E-07-B-03-1-12",
-    "image_file": "products/p105_nabati_wafer_cokelat.png",
-    "image_url": "/products/p105_nabati_wafer_cokelat.png"
+    "planogram": "E-07-B-03-1-12"
   },
   {
     "backup_id": 106,
@@ -905,9 +725,7 @@
     "barcode": "8993175535878",
     "name": "Nabati Wafer Keju",
     "category": "Snack",
-    "planogram": "E-07-B-04-1-12",
-    "image_file": "products/p106_nabati_wafer_keju.png",
-    "image_url": "/products/p106_nabati_wafer_keju.png"
+    "planogram": "E-07-B-04-1-12"
   },
   {
     "backup_id": 107,
@@ -915,9 +733,7 @@
     "barcode": "8996001355756",
     "name": "Beng beng Maxx",
     "category": "Snack",
-    "planogram": "E-07-B-05-1-12",
-    "image_file": "products/p107_beng_beng_maxx.png",
-    "image_url": "/products/p107_beng_beng_maxx.png"
+    "planogram": "E-07-B-05-1-12"
   },
   {
     "backup_id": 108,
@@ -925,9 +741,7 @@
     "barcode": "8996001354124",
     "name": "Beng beng",
     "category": "Snack",
-    "planogram": "E-06-B-05-1-12",
-    "image_file": "products/p108_beng_beng.png",
-    "image_url": "/products/p108_beng_beng.png"
+    "planogram": "E-06-B-05-1-12"
   },
   {
     "backup_id": 109,
@@ -935,9 +749,7 @@
     "barcode": "8991102387262",
     "name": "Tango Vanilla",
     "category": "Snack",
-    "planogram": "E-06-B-04-1-10",
-    "image_file": "products/p109_tango_vanilla.png",
-    "image_url": "/products/p109_tango_vanilla.png"
+    "planogram": "E-06-B-04-1-10"
   },
   {
     "backup_id": 110,
@@ -945,9 +757,7 @@
     "barcode": "8991102387286",
     "name": "Tango Cokelat",
     "category": "Snack",
-    "planogram": "E-06-B-03-1-10",
-    "image_file": "products/p110_tango_cokelat.png",
-    "image_url": "/products/p110_tango_cokelat.png"
+    "planogram": "E-06-B-03-1-10"
   },
   {
     "backup_id": 111,
@@ -955,9 +765,7 @@
     "barcode": "8991102794619",
     "name": "Tango Waffle",
     "category": "Snack",
-    "planogram": "E-06-B-02-2-12",
-    "image_file": "products/p111_tango_waffle.png",
-    "image_url": "/products/p111_tango_waffle.png"
+    "planogram": "E-06-B-02-2-12"
   },
   {
     "backup_id": 114,
@@ -965,9 +773,7 @@
     "barcode": "8996001317150",
     "name": "Better Caramel",
     "category": "Snack",
-    "planogram": "E-06-B-01-2-6",
-    "image_file": "products/p114_better_caramel.png",
-    "image_url": "/products/p114_better_caramel.png"
+    "planogram": "E-06-B-01-2-6"
   },
   {
     "backup_id": 115,
@@ -975,9 +781,7 @@
     "barcode": "7622300136055",
     "name": "Orea Strawberry",
     "category": "Snack",
-    "planogram": "E-05-B-05-1-5",
-    "image_file": "products/p115_orea_strawberry.png",
-    "image_url": "/products/p115_orea_strawberry.png"
+    "planogram": "E-05-B-05-1-5"
   },
   {
     "backup_id": 116,
@@ -985,9 +789,7 @@
     "barcode": "8992760223015",
     "name": "Oreo Chocolate",
     "category": "Snack",
-    "planogram": "E-05-B-04-1-5",
-    "image_file": "products/p116_oreo_chocolate.png",
-    "image_url": "/products/p116_oreo_chocolate.png"
+    "planogram": "E-05-B-04-1-5"
   },
   {
     "backup_id": 117,
@@ -995,9 +797,7 @@
     "barcode": "8994755030479",
     "name": "Good Time Rainbow",
     "category": "Snack",
-    "planogram": "E-05-B-03-1-5",
-    "image_file": "products/p117_good_time_rainbow.png",
-    "image_url": "/products/p117_good_time_rainbow.png"
+    "planogram": "E-05-B-03-1-5"
   },
   {
     "backup_id": 118,
@@ -1005,9 +805,7 @@
     "barcode": "8996001304426",
     "name": "Slai Olai Stroberi 128gr",
     "category": "Snack",
-    "planogram": "E-05-B-02-1-6",
-    "image_file": "products/p118_slai_olai_stroberi_128gr.png",
-    "image_url": "/products/p118_slai_olai_stroberi_128gr.png"
+    "planogram": "E-05-B-02-1-6"
   },
   {
     "backup_id": 120,
@@ -1015,9 +813,7 @@
     "barcode": "8996001302323",
     "name": "Roma Malkist Abon",
     "category": "Snack",
-    "planogram": "E-05-B-01-1-4",
-    "image_file": "products/p120_roma_malkist_abon.png",
-    "image_url": "/products/p120_roma_malkist_abon.png"
+    "planogram": "E-05-B-01-1-4"
   },
   {
     "backup_id": 121,
@@ -1025,9 +821,7 @@
     "barcode": "7622202007989",
     "name": "Ritz Chocolate",
     "category": "Snack",
-    "planogram": "E-04-B-04-1-6",
-    "image_file": "products/p121_ritz_chocolate.png",
-    "image_url": "/products/p121_ritz_chocolate.png"
+    "planogram": "E-04-B-04-1-6"
   },
   {
     "backup_id": 122,
@@ -1035,9 +829,7 @@
     "barcode": "8996001305041",
     "name": "Roma Sandwichi",
     "category": "Snack",
-    "planogram": "E-04-B-03-1-8",
-    "image_file": "products/p122_roma_sandwichi.png",
-    "image_url": "/products/p122_roma_sandwichi.png"
+    "planogram": "E-04-B-03-1-8"
   },
   {
     "backup_id": 123,
@@ -1045,9 +837,7 @@
     "barcode": "8996001305003",
     "name": "Roma Sari Gandum",
     "category": "Snack",
-    "planogram": "E-04-B-02-1-5",
-    "image_file": "products/p123_roma_sari_gandum.png",
-    "image_url": "/products/p123_roma_sari_gandum.png"
+    "planogram": "E-04-B-02-1-5"
   },
   {
     "backup_id": 124,
@@ -1055,9 +845,7 @@
     "barcode": "8996001301142",
     "name": "Roma Biskuit Kelapa",
     "category": "Snack",
-    "planogram": "E-04-B-01-1-6",
-    "image_file": "products/p124_roma_biskuit_kelapa.png",
-    "image_url": "/products/p124_roma_biskuit_kelapa.png"
+    "planogram": "E-04-B-01-1-6"
   },
   {
     "backup_id": 125,
@@ -1065,9 +853,7 @@
     "barcode": "",
     "name": "Telur 10pcs",
     "category": "Lainnya",
-    "planogram": "",
-    "image_file": "products/p125_telur_10pcs.png",
-    "image_url": "/products/p125_telur_10pcs.png"
+    "planogram": ""
   },
   {
     "backup_id": 126,
@@ -1075,9 +861,7 @@
     "barcode": "8991002122000",
     "name": "ABC Choco Malt Coffe",
     "category": "Minuman",
-    "planogram": "F-04-B-08-1-5",
-    "image_file": "products/p126_abc_choco_malt_coffe.png",
-    "image_url": "/products/p126_abc_choco_malt_coffe.png"
+    "planogram": "F-04-B-08-1-5"
   },
   {
     "backup_id": 127,
@@ -1085,9 +869,7 @@
     "barcode": "8998866610377",
     "name": "Isoplus Isotonic",
     "category": "Minuman",
-    "planogram": "F-04-B-07-1-4",
-    "image_file": "products/p127_isoplus_isotonic.png",
-    "image_url": "/products/p127_isoplus_isotonic.png"
+    "planogram": "F-04-B-07-1-4"
   },
   {
     "backup_id": 128,
@@ -1095,9 +877,7 @@
     "barcode": "8998866500708",
     "name": "Floridina Orange",
     "category": "Minuman",
-    "planogram": "F-04-B-06-1-4",
-    "image_file": "products/p128_floridina_orange.png",
-    "image_url": "/products/p128_floridina_orange.png"
+    "planogram": "F-04-B-06-1-4"
   },
   {
     "backup_id": 129,
@@ -1105,9 +885,7 @@
     "barcode": "8996001600146",
     "name": "Teh Pucuk",
     "category": "Minuman",
-    "planogram": "F-04-B-05-2-5, G-04-B-04-2-6",
-    "image_file": "products/p129_teh_pucuk.png",
-    "image_url": "/products/p129_teh_pucuk.png"
+    "planogram": "F-04-B-05-2-5, G-04-B-04-2-6"
   },
   {
     "backup_id": 130,
@@ -1115,9 +893,7 @@
     "barcode": "8992761002022",
     "name": "Sprite",
     "category": "Minuman",
-    "planogram": "F-04-B-04-2-4, G-04-B-05-1-5",
-    "image_file": "products/p130_sprite.png",
-    "image_url": "/products/p130_sprite.png"
+    "planogram": "F-04-B-04-2-4, G-04-B-05-1-5"
   },
   {
     "backup_id": 131,
@@ -1125,9 +901,7 @@
     "barcode": "8992752112518",
     "name": "Mizone Cranberry",
     "category": "Minuman",
-    "planogram": "F-04-B-03-1-4",
-    "image_file": "products/p131_mizone_cranberry.png",
-    "image_url": "/products/p131_mizone_cranberry.png"
+    "planogram": "F-04-B-03-1-4"
   },
   {
     "backup_id": 132,
@@ -1135,9 +909,7 @@
     "barcode": "8992752112013",
     "name": "Mizone Lychee Lemon",
     "category": "Minuman",
-    "planogram": "F-04-B-02-1-4, G-04-B-02-1-5",
-    "image_file": "products/p132_mizone_lychee_lemon.png",
-    "image_url": "/products/p132_mizone_lychee_lemon.png"
+    "planogram": "F-04-B-02-1-4, G-04-B-02-1-5"
   },
   {
     "backup_id": 133,
@@ -1145,9 +917,7 @@
     "barcode": "8997035563544",
     "name": "Pocari Sweat",
     "category": "Minuman",
-    "planogram": "F-04-B-01-2-4, G-04-B-01-2-5",
-    "image_file": "products/p133_pocari_sweat.png",
-    "image_url": "/products/p133_pocari_sweat.png"
+    "planogram": "F-04-B-01-2-4, G-04-B-01-2-5"
   },
   {
     "backup_id": 134,
@@ -1155,9 +925,7 @@
     "barcode": "8998009010231",
     "name": "Ultra Milk Cokelat",
     "category": "Minuman",
-    "planogram": "F-03-B-01-2-6, G-03-B-01-1-8",
-    "image_file": "products/p134_ultra_milk_cokelat.png",
-    "image_url": "/products/p134_ultra_milk_cokelat.png"
+    "planogram": "F-03-B-01-2-6, G-03-B-01-1-8"
   },
   {
     "backup_id": 135,
@@ -1165,9 +933,7 @@
     "barcode": "8998009010224",
     "name": "Ultra Milk Full Cream",
     "category": "Minuman",
-    "planogram": "F-03-B-02-2-6, G-03-B-02-1-8",
-    "image_file": "products/p135_ultra_milk_full_cream.png",
-    "image_url": "/products/p135_ultra_milk_full_cream.png"
+    "planogram": "F-03-B-02-2-6, G-03-B-02-1-8"
   },
   {
     "backup_id": 136,
@@ -1175,9 +941,7 @@
     "barcode": "8998009010248",
     "name": "Ultra Milk Stroberi",
     "category": "Minuman",
-    "planogram": "F-03-B-03-2-6, G-03-B-03-1-8",
-    "image_file": "products/p136_ultra_milk_stroberi.png",
-    "image_url": "/products/p136_ultra_milk_stroberi.png"
+    "planogram": "F-03-B-03-2-6, G-03-B-03-1-8"
   },
   {
     "backup_id": 137,
@@ -1185,9 +949,7 @@
     "barcode": "8992858527308",
     "name": "Hydro Coco Original",
     "category": "Minuman",
-    "planogram": "F-03-B-04-2-6, G-03-B-05-2-7",
-    "image_file": "products/p137_hydro_coco_original.png",
-    "image_url": "/products/p137_hydro_coco_original.png"
+    "planogram": "F-03-B-04-2-6, G-03-B-05-2-7"
   },
   {
     "backup_id": 138,
@@ -1195,9 +957,7 @@
     "barcode": "8998009040023",
     "name": "Teh Kotak",
     "category": "Minuman",
-    "planogram": "F-03-B-05-1-6, G-03-B-05-1-5",
-    "image_file": "products/p138_teh_kotak.png",
-    "image_url": "/products/p138_teh_kotak.png"
+    "planogram": "F-03-B-05-1-6, G-03-B-05-1-5"
   },
   {
     "backup_id": 139,
@@ -1205,9 +965,7 @@
     "barcode": "8997240600393",
     "name": "Oatside Original",
     "category": "Minuman",
-    "planogram": "F-03-B-06-1-5, G-03-B-05-1-5",
-    "image_file": "products/p139_oatside_original.png",
-    "image_url": "/products/p139_oatside_original.png"
+    "planogram": "F-03-B-06-1-5, G-03-B-05-1-5"
   },
   {
     "backup_id": 140,
@@ -1215,9 +973,7 @@
     "barcode": "8998009050053",
     "name": "Sari Kacang Hijau",
     "category": "Minuman",
-    "planogram": "F-03-B-07-1-6, G-03-B-07-1-6",
-    "image_file": "products/p140_sari_kacang_hijau.png",
-    "image_url": "/products/p140_sari_kacang_hijau.png"
+    "planogram": "F-03-B-07-1-6, G-03-B-07-1-6"
   },
   {
     "backup_id": 141,
@@ -1225,9 +981,7 @@
     "barcode": "8996001600269",
     "name": "Le Minerale 600ml",
     "category": "Minuman",
-    "planogram": "F-02-B-01-4-4, G-01-B-01-3-4",
-    "image_file": "products/p141_le_minerale_600ml.png",
-    "image_url": "/products/p141_le_minerale_600ml.png"
+    "planogram": "F-02-B-01-4-4, G-01-B-01-3-4"
   },
   {
     "backup_id": 142,
@@ -1235,9 +989,7 @@
     "barcode": "8886008101053",
     "name": "Aqua 600ml",
     "category": "Minuman",
-    "planogram": "F-02-B-02-4-4, G-01-B-02-2-4",
-    "image_file": "products/p142_aqua_600ml.png",
-    "image_url": "/products/p142_aqua_600ml.png"
+    "planogram": "F-02-B-02-4-4, G-01-B-02-2-4"
   },
   {
     "backup_id": 143,
@@ -1245,9 +997,7 @@
     "barcode": "8992752011408",
     "name": "Vit 600ml",
     "category": "Minuman",
-    "planogram": "F-02-B-03-2-4, G-01-B-03-1-54",
-    "image_file": "products/p143_vit_600ml.png",
-    "image_url": "/products/p143_vit_600ml.png"
+    "planogram": "F-02-B-03-2-4, G-01-B-03-1-54"
   },
   {
     "backup_id": 144,
@@ -1255,9 +1005,7 @@
     "barcode": "8996001600399",
     "name": "Le Minerale 1500ml",
     "category": "Minuman",
-    "planogram": "F-05-B-01-3-4, G-05-B-01-2-5",
-    "image_file": "products/p144_le_minerale_1500ml.png",
-    "image_url": "/products/p144_le_minerale_1500ml.png"
+    "planogram": "F-05-B-01-3-4, G-05-B-01-2-5"
   },
   {
     "backup_id": 145,
@@ -1265,9 +1013,7 @@
     "barcode": "8886008101091",
     "name": "Aqua 1500ml",
     "category": "Minuman",
-    "planogram": "F-05-B-02-2-4, G-05-B-02-1-5",
-    "image_file": "products/p145_aqua_1500ml.png",
-    "image_url": "/products/p145_aqua_1500ml.png"
+    "planogram": "F-05-B-02-2-4, G-05-B-02-1-5"
   },
   {
     "backup_id": 146,
@@ -1275,9 +1021,7 @@
     "barcode": "8992752011057",
     "name": "Vit 1500ml",
     "category": "Minuman",
-    "planogram": "F-05-B-03-2-4, G-05-B-03-1-5",
-    "image_file": "products/p146_vit_1500ml.png",
-    "image_url": "/products/p146_vit_1500ml.png"
+    "planogram": "F-05-B-03-2-4, G-05-B-03-1-5"
   },
   {
     "backup_id": 147,
@@ -1285,9 +1029,7 @@
     "barcode": "8992761136185",
     "name": "Fanta 1000ml",
     "category": "Minuman",
-    "planogram": "F-05-B-04-1-4, G-05-B-04-1-5",
-    "image_file": "products/p147_fanta_1000ml.png",
-    "image_url": "/products/p147_fanta_1000ml.png"
+    "planogram": "F-05-B-04-1-4, G-05-B-04-1-5"
   },
   {
     "backup_id": 148,
@@ -1295,9 +1037,7 @@
     "barcode": "8992994110112",
     "name": "Yakult Original",
     "category": "Minuman",
-    "planogram": "G-02-B-01-3-1",
-    "image_file": "products/p148_yakult_original.png",
-    "image_url": "/products/p148_yakult_original.png"
+    "planogram": "G-02-B-01-3-1"
   },
   {
     "backup_id": 149,
@@ -1305,9 +1045,7 @@
     "barcode": "8992994000017",
     "name": "Yakult Mangga",
     "category": "Minuman",
-    "planogram": "G-02-B-02-3-1",
-    "image_file": "products/p149_yakult_mangga.png",
-    "image_url": "/products/p149_yakult_mangga.png"
+    "planogram": "G-02-B-02-3-1"
   },
   {
     "backup_id": 150,
@@ -1315,9 +1053,7 @@
     "barcode": "8992994000048",
     "name": "Yakult Stroberi",
     "category": "Minuman",
-    "planogram": "G-02-B-03-3-1",
-    "image_file": "products/p150_yakult_stroberi.png",
-    "image_url": "/products/p150_yakult_stroberi.png"
+    "planogram": "G-02-B-03-3-1"
   },
   {
     "backup_id": 151,
@@ -1325,8 +1061,6 @@
     "barcode": "8992994110143",
     "name": "Yakult Less Sugar",
     "category": "Minuman",
-    "planogram": "G-02-B-04-2-1",
-    "image_file": "products/p151_yakult_less_sugar.png",
-    "image_url": "/products/p151_yakult_less_sugar.png"
+    "planogram": "G-02-B-04-2-1"
   }
 ]
