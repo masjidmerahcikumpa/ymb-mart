@@ -186,6 +186,8 @@ func TestPlanogramSyncTwoWay(t *testing.T) {
 
 func TestStaticProductsHandler(t *testing.T) {
 	dir := filepath.Join("frontend_dist", "products")
+	_, statErr := os.Stat(dir)
+	createdDir := os.IsNotExist(statErr)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -194,7 +196,12 @@ func TestStaticProductsHandler(t *testing.T) {
 	if err := os.WriteFile(tmpFile, pngBytes, 0644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	defer os.Remove(tmpFile)
+	defer func() {
+		os.Remove(tmpFile)
+		if createdDir {
+			_ = os.Remove(dir)
+		}
+	}()
 
 	router := setupRouter()
 
