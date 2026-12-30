@@ -59,6 +59,8 @@ import { ShiftModal } from '@/components/pos/ShiftModal'
 import { ETransModal } from '@/components/pos/ETransModal'
 import { OnlineOrdersManager } from '@/components/admin/OnlineOrdersManager'
 
+const ENABLE_ETRANS_POS = false
+
 export const POSScreen: React.FC = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -493,7 +495,9 @@ export const POSScreen: React.FC = () => {
       searchInputRef.current?.focus()
       searchInputRef.current?.select()
     },
-    onETransModal: () => setIsETransOpen(true),
+    onETransModal: () => {
+      if (ENABLE_ETRANS_POS) setIsETransOpen(true)
+    },
     onMemberModal: () => setIsMemberOpen(true),
     onShiftModal: () => setShiftModalMode(currentShift ? 'close' : 'open'),
     onCashModal: () => {
@@ -844,15 +848,17 @@ export const POSScreen: React.FC = () => {
           </button>
 
           {/* E-Trans PPOB Button */}
-          <button
-            type="button"
-            onClick={() => setIsETransOpen(true)}
-            className="flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-md text-xs font-extrabold transition-colors shadow-xs"
-            title="Layanan Transaksi Digital / PPOB (F3)"
-          >
-            <Zap className="w-3.5 h-3.5 fill-current" />
-            <span>E-Trans (F3)</span>
-          </button>
+          {ENABLE_ETRANS_POS && (
+            <button
+              type="button"
+              onClick={() => setIsETransOpen(true)}
+              className="flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-md text-xs font-extrabold transition-colors shadow-xs"
+              title="Layanan Transaksi Digital / PPOB (F3)"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span>E-Trans (F3)</span>
+            </button>
+          )}
 
           {/* Shortcuts Help Button */}
           <button
@@ -948,7 +954,11 @@ export const POSScreen: React.FC = () => {
               onClick={() => setIsHelpOpen(true)}
               className="hidden sm:flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#8b1538] bg-slate-100 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono transition-colors cursor-pointer"
             >
-              <span>F1 Help • F2 Cari • F3 E-Trans • F9 Bayar • F10 QRIS</span>
+              <span>
+                {ENABLE_ETRANS_POS
+                  ? 'F1 Help • F2 Cari • F3 E-Trans • F9 Bayar • F10 QRIS'
+                  : 'F1 Help • F2 Cari • F9 Bayar • F10 QRIS'}
+              </span>
             </button>
           </div>
 
@@ -1063,11 +1073,13 @@ export const POSScreen: React.FC = () => {
       />
 
       {/* E-Trans PPOB Digital Modal */}
-      <ETransModal
-        isOpen={isETransOpen}
-        onClose={() => setIsETransOpen(false)}
-        onAddETrans={handleAddETransToCart}
-      />
+      {ENABLE_ETRANS_POS && (
+        <ETransModal
+          isOpen={isETransOpen}
+          onClose={() => setIsETransOpen(false)}
+          onAddETrans={handleAddETransToCart}
+        />
+      )}
 
       {/* Online Orders (Mobile) Modal for Kasir */}
       {isOnlineOrdersOpen && (
@@ -1231,7 +1243,7 @@ export const POSScreen: React.FC = () => {
               {[
                 ['F1', 'Tampilkan bantuan pintasan ini'],
                 ['F2', 'Fokus kotak pencarian / scan barcode / Planogram'],
-                ['F3', 'Buka layanan digital E-Trans / PPOB'],
+                ...(ENABLE_ETRANS_POS ? [['F3', 'Buka layanan digital E-Trans / PPOB']] : []),
                 ['F4', 'Pilih / cari data Member'],
                 ['F6', 'Buka / Tutup Shift kasir'],
                 ['F7', 'Input Kas Masuk (saat shift aktif)'],
