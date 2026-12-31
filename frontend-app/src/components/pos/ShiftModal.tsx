@@ -16,6 +16,7 @@ import {
 import type { Shift } from '@/types/shift'
 import { openShift, closeShift, logCash, fetchSettings, type CloseShiftResponse } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
+import { printThermalReceipt } from '@/utils/printReceipt'
 import { showShiftCloseAlert } from '@/utils/alert'
 
 interface ShiftModalProps {
@@ -278,7 +279,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
           <div className="p-4 bg-white border-t border-slate-200 flex flex-col gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => printThermalReceipt('printable-receipt')}
               className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200"
             >
               <Printer className="w-4 h-4 text-slate-600" />

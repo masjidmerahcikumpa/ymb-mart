@@ -20,30 +20,92 @@
   }
 }
 
-/* POS Thermal Printer Optimization (58mm / 80mm) */
+/* POS Thermal Printer Optimization — 58mm roll, 46mm safe printable width */
+#bmart-print-root {
+  display: none;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  body.printing-thermal {
+    width: 58mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  #printable-receipt, #printable-receipt * {
-    visibility: visible;
+  body.printing-thermal > *:not(#bmart-print-root) {
+    display: none !important;
   }
-  #printable-receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 58mm;
-    margin: 0;
-    padding: 0;
-    background: #fff;
-    color: #000;
-    font-family: monospace;
-    font-size: 11px;
-    line-height: 1.2;
+  body.printing-thermal > #bmart-print-root {
+    display: block !important;
+    width: 46mm !important;
+    max-width: 46mm !important;
+    margin: 0 !important;
+    padding: 1mm 1.5mm 4mm 1mm !important;
+    box-sizing: border-box !important;
+    background: #fff !important;
+    color: #000 !important;
+    font-family: 'Courier New', Consolas, monospace !important;
+    font-size: 9px !important;
+    font-weight: 700 !important;
+    line-height: 1.25 !important;
+    overflow: hidden !important;
   }
-  @page {
-    size: auto;
-    margin: 0;
+  body.printing-thermal #bmart-print-root * {
+    box-sizing: border-box !important;
+    color: #000 !important;
+    border-color: #000 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  body.printing-thermal #bmart-print-root h1,
+  body.printing-thermal #bmart-print-root h2,
+  body.printing-thermal #bmart-print-root h3 {
+    font-size: 11px !important;
+    font-weight: 900 !important;
+    line-height: 1.2 !important;
+  }
+  body.printing-thermal #bmart-print-root img {
+    max-height: 28px !important;
+    width: auto !important;
+    margin: 0 auto 2px auto !important;
+    filter: grayscale(100%) contrast(160%);
+  }
+  body.printing-thermal #bmart-print-root .flex.justify-between {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: baseline !important;
+    gap: 3px !important;
+  }
+  body.printing-thermal #bmart-print-root .flex.justify-between > *:first-child {
+    min-width: 0 !important;
+    overflow-wrap: anywhere !important;
+  }
+  body.printing-thermal #bmart-print-root .flex.justify-between > *:last-child {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    text-align: right !important;
+  }
+  body.printing-thermal #bmart-print-root .text-sm {
+    font-size: 10.5px !important;
+    font-weight: 900 !important;
+  }
+  body.printing-thermal #bmart-print-root .text-\[11px\],
+  body.printing-thermal #bmart-print-root .text-xs {
+    font-size: 9px !important;
+  }
+  body.printing-thermal #bmart-print-root .text-\[10px\],
+  body.printing-thermal #bmart-print-root .text-\[10\.5px\] {
+    font-size: 8.5px !important;
+  }
+  body.printing-thermal #bmart-print-root .truncate,
+  body.printing-thermal #bmart-print-root .line-clamp-1 {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    display: block !important;
+    -webkit-line-clamp: unset !important;
   }
 }
 

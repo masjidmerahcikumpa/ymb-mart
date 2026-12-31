@@ -3,6 +3,7 @@ import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchReceiptDetail } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
+import { printThermalReceipt } from '@/utils/printReceipt'
 import { Printer, ArrowLeft, Store, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react'
 
 export const ReceiptScreen: React.FC = () => {
@@ -132,7 +133,7 @@ export const ReceiptScreen: React.FC = () => {
               </div>
 
               <div className="flex justify-between text-slate-600 pt-1">
-                <span>Metode Bayar</span>
+                <span>Metode</span>
                 <span className="font-bold">{receipt.payment}</span>
               </div>
 
@@ -156,7 +157,7 @@ export const ReceiptScreen: React.FC = () => {
           {/* Action Buttons (Screen Only) */}
           <div className="flex gap-2 print:hidden">
             <button
-              onClick={() => window.print()}
+              onClick={() => printThermalReceipt('printable-receipt')}
               className="flex-1 py-2.5 bg-[#8b1538] hover:bg-[#6b0f2a] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-md active:scale-[0.99] transition-all"
             >
               <Printer className="w-4 h-4" />

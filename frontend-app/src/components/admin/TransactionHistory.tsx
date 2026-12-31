@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchTransactions, voidTransaction, fetchSettings } from '@/services/api'
 import type { Transaction } from '@/types/transaction'
 import { formatRupiah } from '@/utils/currency'
+import { printThermalReceipt } from '@/utils/printReceipt'
 import Swal, { showSuccessAlert, showErrorAlert, showWarningAlert } from '@/utils/alert'
 import {
   Receipt,
@@ -88,7 +89,7 @@ export const TransactionHistory: React.FC = () => {
     setSelectedTx(tx)
     setIsDetailOpen(true)
     setTimeout(() => {
-      window.print()
+      printThermalReceipt('printable-receipt')
     }, 400)
   }
 
@@ -480,7 +481,7 @@ export const TransactionHistory: React.FC = () => {
             {/* Modal Actions */}
             <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
               <button
-                onClick={() => window.print()}
+                onClick={() => printThermalReceipt('printable-receipt')}
                 className="flex-1 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <Printer className="w-3.5 h-3.5" />

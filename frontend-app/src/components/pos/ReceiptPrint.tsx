@@ -5,6 +5,7 @@ import type { POSCartItem } from '@/types/transaction'
 import type { Member } from '@/types/member'
 import { fetchSettings } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
+import { printThermalReceipt } from '@/utils/printReceipt'
 
 interface ReceiptPrintProps {
   isOpen: boolean;
@@ -61,7 +62,7 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
   useEffect(() => {
     if (isOpen) {
       const timer = setTimeout(() => {
-        window.print()
+        printThermalReceipt('printable-receipt')
       }, 300)
       return () => clearTimeout(timer)
     }
@@ -102,7 +103,7 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
             {/* Meta */}
             <div className="text-[10px] space-y-0.5 border-b border-dashed border-slate-300 pb-2 mb-2">
               <div className="flex justify-between">
-                <span>No. Transaksi</span>
+                <span>No. Trx</span>
                 <span className="font-bold">#{txId}</span>
               </div>
               <div className="flex justify-between">
@@ -158,25 +159,25 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
 
               {infaq > 0 && (
                 <div className="flex justify-between text-emerald-700 font-bold">
-                  <span>Infaq Kas Masjid</span>
+                  <span>Infaq Masjid</span>
                   <span>+{formatRupiah(infaq)}</span>
                 </div>
               )}
 
               <div className="flex justify-between font-black text-sm pt-1 border-t border-slate-200">
-                <span>TOTAL AKHIR</span>
+                <span>TOTAL</span>
                 <span>{formatRupiah(grandTotal)}</span>
               </div>
 
               <div className="flex justify-between pt-1">
-                <span>Metode Bayar</span>
+                <span>Bayar</span>
                 <span className="font-bold">{paymentMethod}</span>
               </div>
 
               {paymentMethod === 'CASH' && (
                 <>
                   <div className="flex justify-between">
-                    <span>Tunai Diterima</span>
+                    <span>Tunai</span>
                     <span>{formatRupiah(amountPaid)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-emerald-800">
@@ -198,7 +199,7 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
         <div className="p-4 bg-white border-t border-slate-200 flex gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printThermalReceipt('printable-receipt')}
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
           >
             <Printer className="w-4 h-4" />
