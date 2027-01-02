@@ -212,6 +212,7 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
                 txId,
                 sourceId: 'printable-receipt',
                 thermalPrinterName: settings['thermal_printer_name'],
+                openDrawer: false,
               })
             }
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"

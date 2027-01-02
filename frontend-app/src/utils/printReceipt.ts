@@ -88,6 +88,7 @@ export async function printSmartReceipt(options: {
   txId?: string
   sourceId?: string
   thermalPrinterName?: string
+  openDrawer?: boolean
   onDirectSuccess?: (printer: string) => void
   onDirectError?: (msg: string) => void
 }): Promise<'direct' | 'browser'> {
@@ -96,7 +97,7 @@ export async function printSmartReceipt(options: {
 
   if (printerName && txId) {
     try {
-      const res = await printReceiptDirect(txId, printerName)
+      const res = await printReceiptDirect(txId, printerName, options.openDrawer)
       if (options.onDirectSuccess) options.onDirectSuccess(res.printer || printerName)
       return 'direct'
     } catch (err) {

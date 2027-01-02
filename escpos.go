@@ -23,6 +23,20 @@ const (
 	escposTextDrainDelay = 350 * time.Millisecond
 )
 
+// Standard ESC/POS RJ11 cash drawer kick pulses for both Pin 2 (m=0) and Pin 5 (m=1):
+// 100ms ON (0x32 * 2ms), 500ms OFF (0xFA * 2ms).
+var escposCashDrawerKick = []byte{
+	0x1B, 0x70, 0x00, 0x32, 0xFA,
+	0x1B, 0x70, 0x01, 0x32, 0xFA,
+}
+
+func BuildCashDrawerKickESCPOS() []byte {
+	out := make([]byte, 0, 2+len(escposCashDrawerKick))
+	out = append(out, 0x1B, 0x40)
+	out = append(out, escposCashDrawerKick...)
+	return out
+}
+
 type ESCPOSPrintSegment struct {
 	Data       []byte
 	DrainDelay time.Duration
@@ -56,9 +70,10 @@ type ESCPOSReceiptData struct {
 	Tax           int
 	GrandTotal    int
 	PaymentMethod string
-	AmountPaid    int
-	ChangeAmount  int
-	Footer        string
+	AmountPaid     int
+	ChangeAmount   int
+	Footer         string
+	OpenCashDrawer bool
 }
 
 func formatRupiahESC(n int) string {
@@ -521,8 +536,11 @@ func BuildReceiptESCPOSSegments(d ESCPOSReceiptData) []ESCPOSPrintSegment {
 			b.WriteString(line)
 			b.WriteByte('\n')
 		}
-		// Feed 4 lines + partial cut (GS V B 3)
+		// Feed 4 lines + optional cash drawer kick + partial cut (GS V B 3)
 		b.WriteString("\n\n\n\n")
+		if d.OpenCashDrawer {
+			b.Write(escposCashDrawerKick)
+		}
 		b.Write([]byte{0x1D, 0x56, 0x42, 0x03})
 		chunks = append(chunks, b.Bytes())
 	}
@@ -581,10 +599,11 @@ func BuildTestReceiptESCPOSSegments(storeName, storeAddr, storePhone, logoData, 
 		},
 		Subtotal:      5000,
 		GrandTotal:    5000,
-		PaymentMethod: "CASH",
-		AmountPaid:    20000,
-		ChangeAmount:  15000,
-		Footer:        fmt.Sprintf("Direct ESC/POS 58mm OK!\nPrinter: %s", printerName),
+		PaymentMethod:  "CASH",
+		AmountPaid:     20000,
+		ChangeAmount:   15000,
+		Footer:         fmt.Sprintf("Direct ESC/POS 58mm OK!\nPrinter: %s", printerName),
+		OpenCashDrawer: true,
 	})
 }
 

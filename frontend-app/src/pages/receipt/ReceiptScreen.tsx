@@ -185,6 +185,7 @@ export const ReceiptScreen: React.FC = () => {
                   txId: receipt.tx_id,
                   sourceId: 'printable-receipt',
                   thermalPrinterName: settings['thermal_printer_name'],
+                  openDrawer: false,
                 })
               }
               className="flex-1 py-2.5 bg-[#8b1538] hover:bg-[#6b0f2a] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-md active:scale-[0.99] transition-all"

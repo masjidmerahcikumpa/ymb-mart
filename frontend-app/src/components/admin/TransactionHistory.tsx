@@ -94,6 +94,7 @@ export const TransactionHistory: React.FC = () => {
         txId: tx.tx_id,
         sourceId: 'printable-receipt',
         thermalPrinterName: settings?.thermal_printer_name,
+        openDrawer: false,
         onDirectSuccess: (printer) => showSuccessAlert('Struk Dicetak', `Terkirim langsung ke ${printer}`),
       })
     }, 250)
@@ -497,6 +498,7 @@ export const TransactionHistory: React.FC = () => {
                     txId: selectedTx.tx_id,
                     sourceId: 'printable-receipt',
                     thermalPrinterName: settings?.thermal_printer_name,
+                    openDrawer: false,
                     onDirectSuccess: (printer) =>
                       showSuccessAlert('Struk Dicetak', `Terkirim langsung ke ${printer}`),
                   })

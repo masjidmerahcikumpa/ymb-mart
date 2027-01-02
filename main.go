@@ -773,9 +773,10 @@ func initDB() {
 		"max_delivery_km":     "2",
 		"qris_image_data":      "",
 		"qris_merchant_name":   "BMart (ShopeePay QRIS)",
-		"receipt_logo_data":    "/logo-bmart-thermal.png",
-		"thermal_printer_name": "",
-		"courier_name":         "Kurir BMart",
+		"receipt_logo_data":        "/logo-bmart-thermal.png",
+		"thermal_printer_name":     "",
+		"thermal_auto_open_drawer": "cash",
+		"courier_name":             "Kurir BMart",
 		"courier_phone":       "",
 		"courier_vehicle":     "",
 	}

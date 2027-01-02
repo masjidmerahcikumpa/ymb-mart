@@ -18,9 +18,13 @@ func extractPrintableESCPOSLines(raw []byte) []string {
 	for i := 0; i < len(raw); i++ {
 		b := raw[i]
 		if b == 0x1B {
-			// ESC @ (2 bytes), ESC a n (3 bytes), ESC E n (3 bytes)
+			// ESC @ (2 bytes), ESC p m t1 t2 (5 bytes), ESC a n / ESC E n (3 bytes)
 			if i+1 < len(raw) && raw[i+1] == 0x40 {
 				i += 1
+				continue
+			}
+			if i+1 < len(raw) && raw[i+1] == 0x70 {
+				i += 4
 				continue
 			}
 			i += 2
@@ -371,5 +375,57 @@ func TestBuildReceiptESCPOSSegments_PacingAndLongReceipt(t *testing.T) {
 		if bytes.Contains(s.Data, gsV0) {
 			t.Fatalf("unexpected GS v 0 raster header in no-logo seg[%d]", i)
 		}
+	}
+}
+
+func TestBuildReceiptESCPOS_CashDrawerKick(t *testing.T) {
+	cut := []byte{0x1D, 0x56, 0x42, 0x03}
+
+	// 1. OpenCashDrawer: true -> kick bytes immediately before cut, no stray printable chars
+	rawOpen := BuildReceiptESCPOS(ESCPOSReceiptData{
+		StoreName:      "B.mart",
+		LogoData:       "none",
+		TxID:           "TX-DRAWER-1",
+		CreatedAt:      "2027-01-02 14:25:00",
+		Cashier:        "dimas",
+		Items:          []ESCPOSItem{{Name: "Vit 600ml", Qty: 1, Price: 2000, Subtotal: 2000}},
+		Subtotal:       2000,
+		GrandTotal:     2000,
+		PaymentMethod:  "CASH",
+		AmountPaid:     5000,
+		ChangeAmount:   3000,
+		OpenCashDrawer: true,
+	})
+	wantTail := append(append([]byte{}, escposCashDrawerKick...), cut...)
+	if !bytes.HasSuffix(rawOpen, wantTail) {
+		t.Fatalf("expected ESC p kick immediately before GS V B 3 cut, got tail %x", rawOpen[len(rawOpen)-len(wantTail):])
+	}
+	for _, ln := range extractPrintableESCPOSLines(rawOpen) {
+		if strings.Contains(ln, "p2") || strings.Contains(ln, "2\xfa") {
+			t.Fatalf("stray drawer kick bytes leaked into printable line: %q", ln)
+		}
+	}
+
+	// 2. OpenCashDrawer: false -> no ESC p sequence
+	rawClosed := BuildReceiptESCPOS(ESCPOSReceiptData{
+		StoreName:      "B.mart",
+		LogoData:       "none",
+		TxID:           "TX-DRAWER-0",
+		CreatedAt:      "2027-01-02 14:25:00",
+		Cashier:        "dimas",
+		Items:          []ESCPOSItem{{Name: "Vit 600ml", Qty: 1, Price: 2000, Subtotal: 2000}},
+		Subtotal:       2000,
+		GrandTotal:     2000,
+		PaymentMethod:  "QRIS",
+		OpenCashDrawer: false,
+	})
+	if bytes.Contains(rawClosed, []byte{0x1B, 0x70}) {
+		t.Fatalf("unexpected ESC p cash drawer kick when OpenCashDrawer=false")
+	}
+
+	// 3. Standalone kick helper
+	wantKick := append([]byte{0x1B, 0x40}, escposCashDrawerKick...)
+	if got := BuildCashDrawerKickESCPOS(); !bytes.Equal(got, wantKick) {
+		t.Fatalf("unexpected BuildCashDrawerKickESCPOS(): got %x, want %x", got, wantKick)
 	}
 }

@@ -248,6 +248,7 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/api/printer/list", requireMethod("GET", requireAuthHandler(handleListPrinters)))
 	mux.HandleFunc("/api/printer/print-receipt", requireMethod("POST", requireAuthHandler(requireCSRF(handleDirectPrintReceipt))))
 	mux.HandleFunc("/api/printer/test", requireMethod("POST", adminOnly(requireCSRF(handleDirectPrintTest))))
+	mux.HandleFunc("/api/printer/open-drawer", requireMethod("POST", requireAuthHandler(requireCSRF(handleDirectOpenDrawer))))
 	mux.HandleFunc("/api/alerts/low-stock", requireMethod("GET", requireAuthHandler(handleLowStock)))
 	mux.HandleFunc("/api/backup", adminOnly(handleBackup))
 	mux.HandleFunc("/api/restore", requireMethod("POST", adminOnly(requireCSRF(handleRestore))))

@@ -12,6 +12,7 @@ import {
   fetchAppUpdateProgress,
   fetchWindowsPrinters,
   testThermalPrinter,
+  openCashDrawerDirect,
 } from '@/services/api'
 import Swal, { showConfirmAlert, showErrorAlert, showSuccessAlert } from '@/utils/alert'
 import {
@@ -121,6 +122,16 @@ export const SystemSettings: React.FC = () => {
     },
     onError: (err: Error) => {
       showToast(`Gagal tes cetak ESC/POS: ${err.message}`, 'error')
+    },
+  })
+
+  const openDrawerMutation = useMutation({
+    mutationFn: () => openCashDrawerDirect(formData['thermal_printer_name'] || ''),
+    onSuccess: (res) => {
+      showToast(`Sinyal buka laci kasir dikirim ke ${res.printer}!`)
+    },
+    onError: (err: Error) => {
+      showToast(`Gagal membuka laci kasir: ${err.message}`, 'error')
     },
   })
 
@@ -1050,6 +1061,45 @@ export const SystemSettings: React.FC = () => {
                         )}
                         <span>Tes Cetak ESC/POS</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openDrawerMutation.mutate()}
+                        disabled={
+                          !printerInfo?.supported ||
+                          !formData['thermal_printer_name'] ||
+                          openDrawerMutation.isPending
+                        }
+                        className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="Kirim sinyal RJ11 (ESC p Pin 2 & Pin 5) untuk membuka laci kasir"
+                      >
+                        {openDrawerMutation.isPending ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Coins className="w-3.5 h-3.5" />
+                        )}
+                        <span>Tes Buka Laci</span>
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          Buka Laci Kasir (Cash Drawer RJ11)
+                        </label>
+                        <p className="text-[10px] text-slate-500">
+                          Mengirim sinyal buka laci otomatis lewat printer thermal saat transaksi baru selesai (cetak ulang tidak membuka laci).
+                        </p>
+                      </div>
+                      <select
+                        value={formData['thermal_auto_open_drawer'] || 'cash'}
+                        onChange={(e) => handleChange('thermal_auto_open_drawer', e.target.value)}
+                        className="min-w-[230px] p-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#8b1538]"
+                      >
+                        <option value="cash">Otomatis saat Transaksi Tunai (CASH)</option>
+                        <option value="all">Otomatis di Semua Struk Baru (Tunai/QRIS/Transfer)</option>
+                        <option value="off">Nonaktif (Manual)</option>
+                      </select>
                     </div>
                   </div>
 

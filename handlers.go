@@ -7624,6 +7624,7 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TxID        string `json:"tx_id"`
 		PrinterName string `json:"printer_name"`
+		OpenDrawer  *bool  `json:"open_drawer"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		jsonResponse(w, map[string]interface{}{"error": "Request tidak valid", "fallback_browser": true}, 400)
@@ -7696,35 +7697,50 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 	storePhone := ""
 	receiptLogo := ""
 	receiptFooter := "Terima kasih atas kunjungan Anda\nBarakallahu fiikum."
+	autoOpenDrawer := "cash"
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&receiptLogo)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_footer'").Scan(&receiptFooter)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='thermal_auto_open_drawer'").Scan(&autoOpenDrawer)
+
+	mode := strings.ToLower(strings.TrimSpace(autoOpenDrawer))
+	openDrawer := false
+	if req.OpenDrawer != nil {
+		openDrawer = *req.OpenDrawer
+	} else if mode == "off" || mode == "false" {
+		openDrawer = false
+	} else if mode == "all" {
+		openDrawer = true
+	} else {
+		openDrawer = strings.EqualFold(strings.TrimSpace(t.Payment), "CASH") || strings.TrimSpace(t.Payment) == ""
+	}
 
 	segments := BuildReceiptESCPOSSegments(ESCPOSReceiptData{
-		StoreName:     storeName,
-		StoreSubtitle: "Masjid Jami' Baiturrahman",
-		StoreAddress:  storeAddr,
-		StorePhone:    storePhone,
-		LogoData:      receiptLogo,
-		TxID:          t.TxID,
-		CreatedAt:     normalizeSyncTimestamp(t.CreatedAt),
-		Cashier:       t.Cashier,
-		CustomerName:  t.Customer,
-		MemberName:    memberName,
-		MemberTier:    memberTier,
-		Status:        t.Status,
-		Items:         items,
-		Subtotal:      t.Total,
-		Discount:      t.Discount,
-		Infaq:         infaq,
-		Tax:           t.Tax,
-		GrandTotal:    t.GrandTotal,
-		PaymentMethod: t.Payment,
-		AmountPaid:    t.AmountPaid,
-		ChangeAmount:  t.ChangeAmt,
-		Footer:        receiptFooter,
+		StoreName:      storeName,
+		StoreSubtitle:  "Masjid Jami' Baiturrahman",
+		StoreAddress:   storeAddr,
+		StorePhone:     storePhone,
+		LogoData:       receiptLogo,
+		TxID:           t.TxID,
+		CreatedAt:      normalizeSyncTimestamp(t.CreatedAt),
+		Cashier:        t.Cashier,
+		CustomerName:   t.Customer,
+		MemberName:     memberName,
+		MemberTier:     memberTier,
+		Status:         t.Status,
+		Items:          items,
+		Subtotal:       t.Total,
+		Discount:       t.Discount,
+		Infaq:          infaq,
+		Tax:            t.Tax,
+		GrandTotal:     t.GrandTotal,
+		PaymentMethod:  t.Payment,
+		AmountPaid:     t.AmountPaid,
+		ChangeAmount:   t.ChangeAmt,
+		Footer:         receiptFooter,
+		OpenCashDrawer: openDrawer,
 	})
 
 	if err := WriteRawSegmentsToWindowsPrinter(printerName, "BMart-"+txID, segments); err != nil {
@@ -7741,10 +7757,11 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 		totalBytes += len(seg.Data)
 	}
 	jsonResponse(w, map[string]interface{}{
-		"status":   "ok",
-		"printer":  printerName,
-		"bytes":    totalBytes,
-		"segments": len(segments),
+		"status":        "ok",
+		"printer":       printerName,
+		"bytes":         totalBytes,
+		"segments":      len(segments),
+		"drawer_opened": openDrawer,
 	}, 200)
 }
 
@@ -7794,6 +7811,37 @@ func handleDirectPrintTest(w http.ResponseWriter, r *http.Request) {
 		"printer":  printerName,
 		"bytes":    totalBytes,
 		"segments": len(segments),
+	}, 200)
+}
+
+func handleDirectOpenDrawer(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PrinterName string `json:"printer_name"`
+	}
+	decodeJSON(w, r, &req)
+
+	printerName := strings.TrimSpace(req.PrinterName)
+	if printerName == "" {
+		_ = db.QueryRow("SELECT value FROM settings WHERE key='thermal_printer_name'").Scan(&printerName)
+		printerName = strings.TrimSpace(printerName)
+	}
+	if !isDirectPrinterSupported() || printerName == "" {
+		jsonResponse(w, map[string]interface{}{
+			"error": "Printer thermal langsung belum dipilih atau server bukan Windows desktop",
+		}, 400)
+		return
+	}
+
+	kickBytes := BuildCashDrawerKickESCPOS()
+	if err := WriteRawToWindowsPrinter(printerName, "BMart-Open-Drawer", kickBytes); err != nil {
+		logError("handleDirectOpenDrawer", err)
+		jsonResponse(w, map[string]interface{}{"error": err.Error()}, 500)
+		return
+	}
+
+	jsonResponse(w, map[string]interface{}{
+		"status":  "ok",
+		"printer": printerName,
 	}, 200)
 }
 

@@ -1146,12 +1146,28 @@ export async function fetchWindowsPrinters(): Promise<WindowsPrinterList> {
 
 export async function printReceiptDirect(
   txId: string,
-  printerName?: string
-): Promise<{ status: string; printer: string; bytes: number }> {
+  printerName?: string,
+  openDrawer?: boolean
+): Promise<{ status: string; printer: string; bytes: number; drawer_opened?: boolean }> {
+  const body: Record<string, unknown> = {
+    tx_id: txId,
+    printer_name: printerName || '',
+  }
+  if (typeof openDrawer === 'boolean') {
+    body.open_drawer = openDrawer
+  }
   return request('/api/printer/print-receipt', {
     method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export async function openCashDrawerDirect(
+  printerName?: string
+): Promise<{ status: string; printer: string }> {
+  return request('/api/printer/open-drawer', {
+    method: 'POST',
     body: JSON.stringify({
-      tx_id: txId,
       printer_name: printerName || '',
     }),
   })
