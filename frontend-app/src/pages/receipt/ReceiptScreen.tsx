@@ -67,15 +67,32 @@ export const ReceiptScreen: React.FC = () => {
           >
             {/* Store Header */}
             <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-3">
-              <div className="flex justify-center items-center gap-1 text-[#8b1538] mb-1 print:hidden">
-                <Store className="w-5 h-5" />
-              </div>
+              {(() => {
+                const receiptLogo =
+                  receipt.logo_url === 'none'
+                    ? ''
+                    : (receipt.logo_url ?? '/logo-bmart-thermal.png')
+                return receiptLogo ? (
+                  <img
+                    src={receiptLogo}
+                    alt={receipt.store_name || 'BMart'}
+                    className="h-10 w-auto mx-auto mb-1 object-contain"
+                  />
+                ) : (
+                  <div className="flex justify-center items-center gap-1 text-[#8b1538] mb-1 print:hidden">
+                    <Store className="w-5 h-5" />
+                  </div>
+                )
+              })()}
               <h1 className="font-extrabold text-sm tracking-wider uppercase text-slate-900">
                 {receipt.store_name || 'BMART'}
               </h1>
               <p className="text-[11px] text-slate-500 leading-tight">
                 {receipt.address || 'Komplek Masjid Jami Baiturrahman'}
               </p>
+              {receipt.store_phone && (
+                <p className="text-[10px] text-slate-400">Telp: {receipt.store_phone}</p>
+              )}
               <div className="pt-2 text-[10px] text-slate-400 flex justify-between border-t border-slate-100 mt-2">
                 <span>{receipt.tx_id}</span>
                 <span>{receipt.date}</span>

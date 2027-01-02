@@ -386,25 +386,31 @@ func getDataDir() string {
 }
 
 func initDB() {
-	// Read config: env vars first, then config.json fallback
-	tursoURL := os.Getenv("TURSO_DATABASE_URL")
-	tursoToken := os.Getenv("TURSO_AUTH_TOKEN")
-	
-	// Fallback: read from external config.json (never embedded in binary/git)
-	if tursoURL == "" || tursoToken == "" {
-		extURL, extToken := loadExternalConfig()
-		if extURL != "" || extToken != "" {
-			if tursoURL == "" {
-				tursoURL = extURL
+	offlineOnly := os.Getenv("POS_OFFLINE_ONLY") == "1"
+	var tursoURL, tursoToken string
+	if offlineOnly {
+		fmt.Printf("[POS] POS_OFFLINE_ONLY=1 active: cloud sync disabled (pure local SQLite)\n")
+	} else {
+		// Read config: env vars first, then config.json fallback
+		tursoURL = os.Getenv("TURSO_DATABASE_URL")
+		tursoToken = os.Getenv("TURSO_AUTH_TOKEN")
+
+		// Fallback: read from external config.json (never embedded in binary/git)
+		if tursoURL == "" || tursoToken == "" {
+			extURL, extToken := loadExternalConfig()
+			if extURL != "" || extToken != "" {
+				if tursoURL == "" {
+					tursoURL = extURL
+				}
+				if tursoToken == "" {
+					tursoToken = extToken
+				}
+				fmt.Printf("[POS] Config loaded from external config.json\n")
 			}
-			if tursoToken == "" {
-				tursoToken = extToken
-			}
-			fmt.Printf("[POS] Config loaded from external config.json\n")
 		}
 	}
 
-	isVercel := os.Getenv("VERCEL") == "1"
+	isVercel := !offlineOnly && os.Getenv("VERCEL") == "1"
 
 	if isVercel && tursoURL != "" && tursoToken != "" {
 		httpTursoURL := strings.TrimSpace(tursoURL)
@@ -420,10 +426,10 @@ func initDB() {
 		} else {
 			db.SetMaxOpenConns(10)
 			fmt.Printf("[POS] DB: Turso Cloud active (Vercel Serverless HTTPS: %s)\n", httpTursoURL)
-			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v9 is already applied
+			// Fast-path for Vercel cold starts: skip 60+ sequential DDL/seed round-trips if schema v10 is already applied
 			var migrated int
-			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 9").Scan(&migrated); qErr == nil && migrated > 0 {
-				fmt.Printf("[POS] Schema v9 already applied on Turso; skipping cold-start migrations\n")
+			if qErr := db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version >= 10").Scan(&migrated); qErr == nil && migrated > 0 {
+				fmt.Printf("[POS] Schema v10 already applied on Turso; skipping cold-start migrations\n")
 				return
 			}
 			go func() {
@@ -767,6 +773,7 @@ func initDB() {
 		"max_delivery_km":     "2",
 		"qris_image_data":     "",
 		"qris_merchant_name":  "BMart (ShopeePay QRIS)",
+		"receipt_logo_data":   "/logo-bmart-thermal.png",
 		"courier_name":        "Kurir BMart",
 		"courier_phone":       "",
 		"courier_vehicle":     "",
@@ -781,7 +788,7 @@ func initDB() {
 	for _, sKey := range []string{"ad_title", "ad_marquee", "ad_desc", "receipt_footer"} {
 		db.Exec("UPDATE settings SET value=REPLACE(REPLACE(value, 'Baiturrahman Mart', 'BMart'), 'YMB Mart', 'BMart'), sync_status='pending' WHERE key=? AND (value LIKE '%Baiturrahman Mart%' OR value LIKE '%YMB Mart%')", sKey)
 	}
-	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (9,'v2.3.26','add_planogram_column')")
+	db.Exec("INSERT OR REPLACE INTO schema_migrations (version,name,checksum) VALUES (10,'v2.3.30','add_receipt_logo_setting')")
 
 	// Start background Sync Engine ONLY AFTER all DDL migrations & seeds finish
 	if !isVercel && tursoURL != "" && tursoToken != "" {

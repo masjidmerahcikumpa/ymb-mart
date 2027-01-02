@@ -865,6 +865,8 @@ export interface ReceiptItem {
 export interface ReceiptDetail {
   store_name: string
   address: string
+  store_phone?: string
+  logo_url?: string
   tx_id: string
   date: string
   cashier: string

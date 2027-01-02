@@ -34,6 +34,7 @@ import {
   ArrowUpCircle,
   QrCode,
   Trash2,
+  ImagePlus,
 } from 'lucide-react'
 
 function classifySyncError(rawError?: string): {
@@ -201,6 +202,61 @@ export const SystemSettings: React.FC = () => {
           const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
           handleChange('qris_image_data', dataUrl)
           showToast('Gambar QRIS dimuat. Klik "Simpan Perubahan" di bawah untuk menyimpan ke server!')
+        }
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ''
+  }
+
+  const handleReceiptLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (PNG/JPG/WEBP)', 'error')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new window.Image()
+      img.onload = () => {
+        const maxW = 220
+        const maxH = 100
+        let w = img.width
+        let h = img.height
+        const scale = Math.min(maxW / w, maxH / h, 1)
+        w = Math.max(1, Math.round(w * scale))
+        h = Math.max(1, Math.round(h * scale))
+
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF'
+          ctx.fillRect(0, 0, w, h)
+          ctx.drawImage(img, 0, 0, w, h)
+
+          // Optimize to high-contrast monochrome for crisp 58mm thermal printing
+          const imageData = ctx.getImageData(0, 0, w, h)
+          const d = imageData.data
+          for (let i = 0; i < d.length; i += 4) {
+            const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+            const boosted = lum < 150 ? 0 : lum > 220 ? 255 : Math.round(((lum - 150) * 255) / 70)
+            d[i] = boosted
+            d[i + 1] = boosted
+            d[i + 2] = boosted
+            d[i + 3] = 255
+          }
+          ctx.putImageData(imageData, 0, 0)
+
+          let dataUrl = canvas.toDataURL('image/png')
+          if (dataUrl.length > 55000) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+          }
+          handleChange('receipt_logo_data', dataUrl)
+          showToast('Logo struk dioptimalkan untuk thermal 58mm. Klik "Simpan Semua Pengaturan" untuk menerapkan!')
         }
       }
       img.src = String(reader.result || '')
@@ -891,13 +947,87 @@ export const SystemSettings: React.FC = () => {
                 </div>
               </div>
 
-              {/* Receipt Footer */}
+              {/* Receipt Logo & Footer */}
               <div className="pt-4 border-t border-slate-100">
                 <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider mb-3 flex items-center gap-1.5">
                   <Receipt className="w-4 h-4 text-slate-500" />
-                  <span>Format Cetak Struk Kasir (Thermal Printer)</span>
+                  <span>Format Cetak Struk Kasir (Thermal Printer 58mm)</span>
                 </h4>
-                <div className="space-y-3">
+                <div className="space-y-4">
+                  {/* Configurable Receipt Logo */}
+                  {(() => {
+                    const rawReceiptLogo = formData['receipt_logo_data']
+                    const activeReceiptLogo =
+                      rawReceiptLogo === 'none'
+                        ? ''
+                        : rawReceiptLogo || '/logo-bmart-thermal.png'
+
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                        <div className="space-y-2.5">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Logo Struk (Otomatis Monokrom Thermal)
+                            </label>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleReceiptLogoUpload}
+                              className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#8b1538] file:text-white hover:file:bg-[#70102d] cursor-pointer"
+                            />
+                            <p className="text-[10px] text-slate-400 mt-1">
+                              Otomatis dikompres & dikonversi ke hitam-putih kontras tinggi (maks. 220px) agar ringan dan tajam di printer thermal 58mm (iWare/POS-58).
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleChange('receipt_logo_data', '/logo-bmart-thermal.png')}
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <ImagePlus className="w-3.5 h-3.5" />
+                              <span>Logo Default BMart</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleChange('receipt_logo_data', 'none')}
+                              className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Tanpa Logo (Teks Saja)</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl flex flex-col items-center justify-center min-h-[120px]">
+                          {activeReceiptLogo ? (
+                            <>
+                              <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex items-center justify-center">
+                                <img
+                                  src={activeReceiptLogo}
+                                  alt="Preview Logo Struk"
+                                  className="max-h-14 max-w-[180px] object-contain"
+                                />
+                              </div>
+                              <span className="text-[11px] font-bold text-emerald-700 mt-2">
+                                Logo Struk Aktif — Siap Cetak 58mm
+                              </span>
+                            </>
+                          ) : (
+                            <div className="text-center text-xs text-slate-400 space-y-1">
+                              <Receipt className="w-7 h-7 mx-auto text-slate-300" />
+                              <p className="font-semibold text-slate-500">Mode Teks Saja (Tanpa Logo)</p>
+                              <p className="text-[10px]">
+                                Struk hanya mencetak nama toko, alamat & telepon
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Pesan Footer Struk</label>
                     <textarea

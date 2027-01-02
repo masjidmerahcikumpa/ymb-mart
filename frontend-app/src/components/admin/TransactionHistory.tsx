@@ -354,6 +354,17 @@ export const TransactionHistory: React.FC = () => {
             <div className="p-6 overflow-y-auto flex-1 font-mono text-xs text-slate-800 space-y-3 bg-slate-50">
               <div id="printable-receipt" className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
                 <div className="text-center border-b border-dashed border-slate-300 pb-3">
+                  {(() => {
+                    const rawLogo = settings?.receipt_logo_data
+                    const receiptLogo = rawLogo === 'none' ? '' : (rawLogo || '/logo-bmart-thermal.png')
+                    return receiptLogo ? (
+                      <img
+                        src={receiptLogo}
+                        alt={settings?.store_name || 'BMart'}
+                        className="h-10 w-auto mx-auto mb-1 object-contain"
+                      />
+                    ) : null
+                  })()}
                   <h3 className="font-black text-sm tracking-wide uppercase">
                     {settings?.store_name || 'BMART'}
                   </h3>

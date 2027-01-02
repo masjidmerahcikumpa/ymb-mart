@@ -48,6 +48,8 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
   const storeName = (settings['store_name'] || 'BMART').toUpperCase()
   const storeAddress = settings['store_address'] || "Masjid Jami' Baiturrahman"
   const storePhone = settings['store_phone'] || ''
+  const rawLogo = settings['receipt_logo_data']
+  const receiptLogo = rawLogo === 'none' ? '' : (rawLogo || '/logo-bmart-thermal.png')
   const receiptFooter = settings['receipt_footer'] || 'Jazakumullahu Khairan Katsiran\nBelanja Anda Berkah & Beramal Jariyah'
 
   const currentDate = new Date().toLocaleDateString('id-ID', {
@@ -90,11 +92,13 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
           >
             {/* Header */}
             <div className="text-center border-b border-dashed border-slate-300 pb-3 mb-2">
-              <img
-                src="/logo-bmart.png"
-                alt="BMart"
-                className="h-10 w-auto mx-auto mb-1 object-contain"
-              />
+              {receiptLogo && (
+                <img
+                  src={receiptLogo}
+                  alt={storeName}
+                  className="h-10 w-auto mx-auto mb-1 object-contain"
+                />
+              )}
               <h2 className="font-black text-sm tracking-wider">{storeName}</h2>
               <p className="text-[10px] text-slate-500 leading-tight">{storeAddress}</p>
               {storePhone && <p className="text-[10px] text-slate-400 mt-1">Telp: {storePhone}</p>}

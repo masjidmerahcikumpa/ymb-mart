@@ -2941,13 +2941,23 @@ func handleReceipt(w http.ResponseWriter, r *http.Request) {
 
 	storeName := "BMart"
 	storeAddr := ""
+	storePhone := ""
+	receiptLogo := ""
 	receiptFooter := "Terima kasih atas kunjungan Anda!\nBarakallahu fiikum."
 	db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
 	db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
+	db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
+	db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&receiptLogo)
 	db.QueryRow("SELECT value FROM settings WHERE key='receipt_footer'").Scan(&receiptFooter)
+	if receiptLogo == "none" {
+		receiptLogo = ""
+	} else if receiptLogo == "" {
+		receiptLogo = "/logo-bmart-thermal.png"
+	}
 
 	receipt := map[string]interface{}{
-		"store_name": storeName, "address": storeAddr,
+		"store_name": storeName, "address": storeAddr, "store_phone": storePhone,
+		"logo_url": receiptLogo,
 		"tx_id": t.TxID, "date": t.CreatedAt, "cashier": t.Cashier,
 		"customer_name": t.Customer,
 		"items": items, "subtotal": t.Total, "discount": t.Discount,

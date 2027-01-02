@@ -543,6 +543,7 @@ func setupRouter() *http.ServeMux {
 	mux.HandleFunc("/favicon.svg", staticDistFile("favicon.svg", "image/svg+xml"))
 	mux.HandleFunc("/icons.svg", staticDistFile("icons.svg", "image/svg+xml"))
 	mux.HandleFunc("/logo-bmart.png", staticDistFile("logo-bmart.png", "image/png"))
+	mux.HandleFunc("/logo-bmart-thermal.png", staticDistFile("logo-bmart-thermal.png", "image/png"))
 
 	// Serve product packshot images (/products/*.png|jpg|webp) embedded in dist or from disk
 	mux.HandleFunc("/products/", func(w http.ResponseWriter, r *http.Request) {

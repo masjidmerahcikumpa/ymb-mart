@@ -5,6 +5,33 @@
  * Scoped via `body.printing-thermal` + dynamic `@page { size: 58mm auto; margin: 0; }`
  * so A4 reports (e.g. DailyReportView) remain unaffected.
  */
+function waitForImages(container: HTMLElement, timeoutMs = 600): Promise<void> {
+  const imgs = Array.from(container.querySelectorAll('img'))
+  if (imgs.length === 0) return Promise.resolve()
+
+  const imagePromises = imgs.map(
+    (img) =>
+      new Promise<void>((resolve) => {
+        if (img.complete) {
+          resolve()
+          return
+        }
+        const done = () => {
+          img.removeEventListener('load', done)
+          img.removeEventListener('error', done)
+          resolve()
+        }
+        img.addEventListener('load', done)
+        img.addEventListener('error', done)
+      })
+  )
+
+  return Promise.race([
+    Promise.all(imagePromises).then(() => undefined),
+    new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
+  ])
+}
+
 export function printThermalReceipt(sourceId = 'printable-receipt'): void {
   const src = document.getElementById(sourceId)
   if (!src) {
@@ -48,6 +75,9 @@ export function printThermalReceipt(sourceId = 'printable-receipt'): void {
   }
 
   window.addEventListener('afterprint', cleanup)
-  window.setTimeout(cleanup, 4000)
-  window.print()
+  window.setTimeout(cleanup, 15000)
+
+  waitForImages(clone, 600).then(() => {
+    window.print()
+  })
 }
