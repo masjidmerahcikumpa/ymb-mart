@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchETransReport, type ETransSummaryReport } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
+import { formatWIBDateTime } from '@/utils/dateTime'
 import {
   Zap,
   Smartphone,
@@ -324,7 +325,7 @@ export const ETransReportView: React.FC = () => {
                       #{it.tx_id}
                     </td>
                     <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
-                      {new Date(it.created_at).toLocaleString('id-ID', {
+                      {formatWIBDateTime(it.created_at, {
                         day: '2-digit',
                         month: 'short',
                         hour: '2-digit',

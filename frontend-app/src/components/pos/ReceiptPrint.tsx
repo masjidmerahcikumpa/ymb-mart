@@ -5,7 +5,7 @@ import type { POSCartItem } from '@/types/transaction'
 import type { Member } from '@/types/member'
 import { fetchSettings } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
-import { printThermalReceipt } from '@/utils/printReceipt'
+import { printSmartReceipt } from '@/utils/printReceipt'
 
 interface ReceiptPrintProps {
   isOpen: boolean;
@@ -64,11 +64,15 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
   useEffect(() => {
     if (isOpen) {
       const timer = setTimeout(() => {
-        printThermalReceipt('printable-receipt')
+        printSmartReceipt({
+          txId,
+          sourceId: 'printable-receipt',
+          thermalPrinterName: settings['thermal_printer_name'],
+        })
       }, 300)
       return () => clearTimeout(timer)
     }
-  }, [isOpen])
+  }, [isOpen, txId, settings])
 
   if (!isOpen) return null
 
@@ -203,7 +207,13 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
         <div className="p-4 bg-white border-t border-slate-200 flex gap-2">
           <button
             type="button"
-            onClick={() => printThermalReceipt('printable-receipt')}
+            onClick={() =>
+              printSmartReceipt({
+                txId,
+                sourceId: 'printable-receipt',
+                thermalPrinterName: settings['thermal_printer_name'],
+              })
+            }
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
           >
             <Printer className="w-4 h-4" />

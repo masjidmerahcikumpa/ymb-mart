@@ -1,0 +1,448 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const escposCols = 32
+
+type ESCPOSItem struct {
+	Name     string
+	Qty      int
+	Price    int
+	Discount int
+	Subtotal int
+}
+
+type ESCPOSReceiptData struct {
+	StoreName     string
+	StoreSubtitle string
+	StoreAddress  string
+	StorePhone    string
+	LogoData      string
+	TxID          string
+	CreatedAt     string
+	Cashier       string
+	CustomerName  string
+	MemberName    string
+	MemberTier    string
+	Status        string
+	Items         []ESCPOSItem
+	Subtotal      int
+	Discount      int
+	Infaq         int
+	Tax           int
+	GrandTotal    int
+	PaymentMethod string
+	AmountPaid    int
+	ChangeAmount  int
+	Footer        string
+}
+
+func formatRupiahESC(n int) string {
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	s := fmt.Sprintf("%d", n)
+	var out bytes.Buffer
+	l := len(s)
+	for i := 0; i < l; i++ {
+		if i > 0 && (l-i)%3 == 0 {
+			out.WriteByte('.')
+		}
+		out.WriteByte(s[i])
+	}
+	if neg {
+		return "-Rp " + out.String()
+	}
+	return "Rp " + out.String()
+}
+
+func sanitizeASCII(s string) string {
+	replacer := strings.NewReplacer(
+		"\u2018", "'",
+		"\u2019", "'",
+		"\u201c", "\"",
+		"\u201d", "\"",
+		"\u2013", "-",
+		"\u2014", "-",
+		"\u2022", "-",
+		"\u00a0", " ",
+		"\r", "",
+	)
+	s = replacer.Replace(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '\n' || (r >= 0x20 && r <= 0x7E) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func wrapText(s string, width int) []string {
+	if width <= 0 {
+		width = escposCols
+	}
+	s = sanitizeASCII(s)
+	rawLines := strings.Split(s, "\n")
+	var result []string
+	for _, raw := range rawLines {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		words := strings.Fields(raw)
+		if len(words) == 0 {
+			continue
+		}
+		line := ""
+		for _, w := range words {
+			// Hard-split any single word longer than width
+			for len(w) > width {
+				if line != "" {
+					result = append(result, line)
+					line = ""
+				}
+				result = append(result, w[:width])
+				w = w[width:]
+			}
+			if line == "" {
+				line = w
+			} else if len(line)+1+len(w) <= width {
+				line += " " + w
+			} else {
+				result = append(result, line)
+				line = w
+			}
+		}
+		if line != "" {
+			result = append(result, line)
+		}
+	}
+	return result
+}
+
+func formatTwoCol(left, right string, width int) string {
+	if width <= 0 {
+		width = escposCols
+	}
+	left = sanitizeASCII(left)
+	right = sanitizeASCII(right)
+	if len(left)+1+len(right) <= width {
+		return left + strings.Repeat(" ", width-len(left)-len(right)) + right + "\n"
+	}
+	var out strings.Builder
+	for _, wl := range wrapText(left, width) {
+		out.WriteString(wl)
+		out.WriteByte('\n')
+	}
+	if len(right) < width {
+		out.WriteString(strings.Repeat(" ", width-len(right)))
+	}
+	out.WriteString(right)
+	out.WriteByte('\n')
+	return out.String()
+}
+
+func formatWIBReceiptTime(raw string) string {
+	norm := normalizeSyncTimestamp(raw)
+	if len(norm) >= 16 {
+		// Expected normalized format: YYYY-MM-DD HH:MM[:SS]
+		yy := norm[2:4]
+		mm := norm[5:7]
+		dd := norm[8:10]
+		hh := norm[11:13]
+		mi := norm[14:16]
+		return fmt.Sprintf("%s/%s/%s %s:%s WIB", dd, mm, yy, hh, mi)
+	}
+	return sanitizeASCII(norm)
+}
+
+func loadLogoImage(logoSetting string) (image.Image, error) {
+	logoSetting = strings.TrimSpace(logoSetting)
+	if logoSetting == "none" {
+		return nil, nil
+	}
+
+	if strings.HasPrefix(logoSetting, "data:image/") {
+		idx := strings.Index(logoSetting, ",")
+		if idx == -1 {
+			return nil, fmt.Errorf("format data URL logo tidak valid")
+		}
+		raw, err := base64.StdEncoding.DecodeString(logoSetting[idx+1:])
+		if err != nil {
+			return nil, fmt.Errorf("gagal decode base64 logo: %w", err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(raw))
+		return img, err
+	}
+
+	// Default thermal logo from embedded distFS, then disk fallback
+	var data []byte
+	var err error
+	data, err = distFS.ReadFile("frontend_dist/logo-bmart-thermal.png")
+	if err != nil || len(data) == 0 {
+		dir := getDataDir()
+		candidates := []string{
+			filepath.Join(dir, "frontend_dist", "logo-bmart-thermal.png"),
+			filepath.Join(dir, "frontend", "logo-bmart-thermal.png"),
+			filepath.Join("frontend_dist", "logo-bmart-thermal.png"),
+			filepath.Join("frontend", "logo-bmart-thermal.png"),
+		}
+		for _, p := range candidates {
+			if d, e := os.ReadFile(p); e == nil && len(d) > 0 {
+				data = d
+				err = nil
+				break
+			}
+		}
+	}
+	if err != nil || len(data) == 0 {
+		return nil, fmt.Errorf("logo default thermal tidak ditemukan")
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
+
+func encodeImageESCPOS(img image.Image, maxWidthPx int) []byte {
+	if img == nil {
+		return nil
+	}
+	if maxWidthPx <= 0 {
+		maxWidthPx = 240
+	}
+	const maxHeightPx = 110
+
+	bounds := img.Bounds()
+	srcW := bounds.Dx()
+	srcH := bounds.Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return nil
+	}
+
+	dstW := srcW
+	dstH := srcH
+	if dstW > maxWidthPx {
+		dstH = (dstH * maxWidthPx) / dstW
+		dstW = maxWidthPx
+	}
+	if dstH > maxHeightPx {
+		dstW = (dstW * maxHeightPx) / dstH
+		dstH = maxHeightPx
+	}
+	if dstW < 1 {
+		dstW = 1
+	}
+	if dstH < 1 {
+		dstH = 1
+	}
+
+	xBytes := (dstW + 7) / 8
+	bitmap := make([]byte, xBytes*dstH)
+
+	for y := 0; y < dstH; y++ {
+		sy := bounds.Min.Y + (y*srcH)/dstH
+		for x := 0; x < dstW; x++ {
+			sx := bounds.Min.X + (x*srcW)/dstW
+			r, g, b, a := img.At(sx, sy).RGBA()
+			// Composite over pure white background (RGBA values are 16-bit premultiplied 0..65535)
+			alpha := float64(a) / 65535.0
+			rf := float64(r)/65535.0 + (1.0 - alpha)
+			gf := float64(g)/65535.0 + (1.0 - alpha)
+			bf := float64(b)/65535.0 + (1.0 - alpha)
+			lum := (0.299*rf + 0.587*gf + 0.114*bf) * 255.0
+			if lum < 165.0 {
+				byteIdx := y*xBytes + (x / 8)
+				bit := uint(7 - (x % 8))
+				bitmap[byteIdx] |= 1 << bit
+			}
+		}
+	}
+
+	var buf bytes.Buffer
+	// GS v 0 m xL xH yL yH d1...dk (normal density 203 dpi raster bit image)
+	buf.Write([]byte{
+		0x1D, 0x76, 0x30, 0x00,
+		byte(xBytes & 0xFF), byte((xBytes >> 8) & 0xFF),
+		byte(dstH & 0xFF), byte((dstH >> 8) & 0xFF),
+	})
+	buf.Write(bitmap)
+	return buf.Bytes()
+}
+
+func BuildReceiptESCPOS(d ESCPOSReceiptData) []byte {
+	var buf bytes.Buffer
+	sep := strings.Repeat("-", escposCols) + "\n"
+
+	// ESC @ : Initialize printer
+	buf.Write([]byte{0x1B, 0x40})
+
+	// Center align header
+	buf.Write([]byte{0x1B, 0x61, 0x01})
+
+	// Optional logo bitmap
+	if img, err := loadLogoImage(d.LogoData); err == nil && img != nil {
+		if raster := encodeImageESCPOS(img, 240); len(raster) > 0 {
+			buf.Write(raster)
+			buf.WriteByte('\n')
+		}
+	}
+
+	storeName := strings.TrimSpace(d.StoreName)
+	if storeName == "" {
+		storeName = "BMART"
+	}
+	// Bold ON + Double-height ON
+	buf.Write([]byte{0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01})
+	for _, line := range wrapText(strings.ToUpper(storeName), escposCols) {
+		buf.WriteString(line)
+		buf.WriteByte('\n')
+	}
+	// Normal size + Bold OFF
+	buf.Write([]byte{0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00})
+
+	if strings.TrimSpace(d.StoreSubtitle) != "" {
+		for _, line := range wrapText(d.StoreSubtitle, escposCols) {
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+	}
+	if strings.TrimSpace(d.StoreAddress) != "" {
+		for _, line := range wrapText(d.StoreAddress, escposCols) {
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+	}
+	if strings.TrimSpace(d.StorePhone) != "" {
+		for _, line := range wrapText("Telp: "+d.StorePhone, escposCols) {
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+	}
+
+	// Left align body
+	buf.Write([]byte{0x1B, 0x61, 0x00})
+	buf.WriteString(sep)
+
+	buf.WriteString(formatTwoCol("No. Trx", "#"+d.TxID, escposCols))
+	if strings.TrimSpace(d.CreatedAt) != "" {
+		buf.WriteString(formatTwoCol("Waktu", formatWIBReceiptTime(d.CreatedAt), escposCols))
+	}
+	if strings.TrimSpace(d.Cashier) != "" {
+		buf.WriteString(formatTwoCol("Kasir", d.Cashier, escposCols))
+	}
+	if strings.TrimSpace(d.CustomerName) != "" {
+		buf.WriteString(formatTwoCol("Pelanggan", d.CustomerName, escposCols))
+	}
+	if strings.TrimSpace(d.MemberName) != "" {
+		lbl := "Member"
+		if strings.TrimSpace(d.MemberTier) != "" {
+			lbl = "Member (" + d.MemberTier + ")"
+		}
+		buf.WriteString(formatTwoCol(lbl, d.MemberName, escposCols))
+	}
+	if strings.EqualFold(strings.TrimSpace(d.Status), "voided") {
+		buf.WriteString(formatTwoCol("Status", "VOIDED", escposCols))
+	}
+
+	buf.WriteString(sep)
+
+	// Items
+	for _, it := range d.Items {
+		buf.Write([]byte{0x1B, 0x45, 0x01})
+		for _, nameLine := range wrapText(it.Name, escposCols) {
+			buf.WriteString(nameLine)
+			buf.WriteByte('\n')
+		}
+		buf.Write([]byte{0x1B, 0x45, 0x00})
+		leftQty := fmt.Sprintf("  %d x %s", it.Qty, formatRupiahESC(it.Price))
+		if it.Discount > 0 {
+			leftQty += fmt.Sprintf(" (-%s)", formatRupiahESC(it.Discount))
+		}
+		buf.WriteString(formatTwoCol(leftQty, formatRupiahESC(it.Subtotal), escposCols))
+	}
+
+	buf.WriteString(sep)
+
+	buf.WriteString(formatTwoCol("Subtotal", formatRupiahESC(d.Subtotal), escposCols))
+	if d.Discount > 0 {
+		buf.WriteString(formatTwoCol("Diskon", "-"+formatRupiahESC(d.Discount), escposCols))
+	}
+	if d.Infaq > 0 {
+		buf.WriteString(formatTwoCol("Infaq Masjid", "+"+formatRupiahESC(d.Infaq), escposCols))
+	}
+	if d.Tax > 0 {
+		buf.WriteString(formatTwoCol("PPN", "+"+formatRupiahESC(d.Tax), escposCols))
+	}
+
+	buf.WriteString(sep)
+	buf.Write([]byte{0x1B, 0x45, 0x01})
+	buf.WriteString(formatTwoCol("TOTAL", formatRupiahESC(d.GrandTotal), escposCols))
+	buf.Write([]byte{0x1B, 0x45, 0x00})
+
+	method := strings.ToUpper(strings.TrimSpace(d.PaymentMethod))
+	if method == "" {
+		method = "CASH"
+	}
+	buf.WriteString(formatTwoCol("Bayar", method, escposCols))
+	if method == "CASH" {
+		buf.WriteString(formatTwoCol("Tunai", formatRupiahESC(d.AmountPaid), escposCols))
+		buf.WriteString(formatTwoCol("Kembalian", formatRupiahESC(d.ChangeAmount), escposCols))
+	}
+
+	buf.WriteString(sep)
+
+	// Center align footer
+	buf.Write([]byte{0x1B, 0x61, 0x01})
+	footer := strings.TrimSpace(d.Footer)
+	if footer == "" {
+		footer = "Terima kasih atas kunjungan Anda\nBarakallahu fiikum."
+	}
+	for _, line := range wrapText(footer, escposCols) {
+		buf.WriteString(line)
+		buf.WriteByte('\n')
+	}
+
+	// Feed 4 lines + partial cut (GS V B 3)
+	buf.WriteString("\n\n\n\n")
+	buf.Write([]byte{0x1D, 0x56, 0x42, 0x03})
+	return buf.Bytes()
+}
+
+func BuildTestReceiptESCPOS(storeName, storeAddr, storePhone, logoData, printerName string) []byte {
+	return BuildReceiptESCPOS(ESCPOSReceiptData{
+		StoreName:     storeName,
+		StoreSubtitle: "Masjid Jami' Baiturrahman",
+		StoreAddress:  storeAddr,
+		StorePhone:    storePhone,
+		LogoData:      logoData,
+		TxID:          "TEST-ESCPOS",
+		CreatedAt:     now(),
+		Cashier:       "Admin Test",
+		Items: []ESCPOSItem{
+			{
+				Name:     "Es Krim Monaka Matcha",
+				Qty:      1,
+				Price:    5000,
+				Subtotal: 5000,
+			},
+		},
+		Subtotal:      5000,
+		GrandTotal:    5000,
+		PaymentMethod: "CASH",
+		AmountPaid:    20000,
+		ChangeAmount:  15000,
+		Footer:        fmt.Sprintf("Direct ESC/POS 58mm OK!\nPrinter: %s", printerName),
+	})
+}

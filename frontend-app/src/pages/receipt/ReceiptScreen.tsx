@@ -1,15 +1,21 @@
 import React from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { fetchReceiptDetail } from '@/services/api'
+import { fetchReceiptDetail, fetchSettings } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
-import { printThermalReceipt } from '@/utils/printReceipt'
+import { printSmartReceipt } from '@/utils/printReceipt'
 import { Printer, ArrowLeft, Store, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react'
 
 export const ReceiptScreen: React.FC = () => {
   const { id: paramId } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const id = paramId || searchParams.get('tx') || undefined
+
+  const { data: settings = {} } = useQuery({
+    queryKey: ['system-settings'],
+    queryFn: () => fetchSettings(false),
+    staleTime: 60000,
+  })
 
   const { data: receipt, isLoading, isError, error } = useQuery({
     queryKey: ['receipt-detail', id],
@@ -174,7 +180,13 @@ export const ReceiptScreen: React.FC = () => {
           {/* Action Buttons (Screen Only) */}
           <div className="flex gap-2 print:hidden">
             <button
-              onClick={() => printThermalReceipt('printable-receipt')}
+              onClick={() =>
+                printSmartReceipt({
+                  txId: receipt.tx_id,
+                  sourceId: 'printable-receipt',
+                  thermalPrinterName: settings['thermal_printer_name'],
+                })
+              }
               className="flex-1 py-2.5 bg-[#8b1538] hover:bg-[#6b0f2a] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-md active:scale-[0.99] transition-all"
             >
               <Printer className="w-4 h-4" />

@@ -1131,3 +1131,38 @@ export async function downloadInventoryCSV(): Promise<void> {
   const stamp = new Date().toISOString().slice(0, 10)
   return downloadAuthCSV('/api/reports/inventory/export-csv', `laporan_inventaris_${stamp}.csv`)
 }
+
+// === Direct ESC/POS Thermal Printer APIs ===
+export interface WindowsPrinterList {
+  supported: boolean
+  printers: string[]
+  default_printer: string
+  selected_printer: string
+}
+
+export async function fetchWindowsPrinters(): Promise<WindowsPrinterList> {
+  return request<WindowsPrinterList>('/api/printer/list')
+}
+
+export async function printReceiptDirect(
+  txId: string,
+  printerName?: string
+): Promise<{ status: string; printer: string; bytes: number }> {
+  return request('/api/printer/print-receipt', {
+    method: 'POST',
+    body: JSON.stringify({
+      tx_id: txId,
+      printer_name: printerName || '',
+    }),
+  })
+}
+
+export async function testThermalPrinter(payload: {
+  printer_name: string
+  receipt_logo_data?: string
+}): Promise<{ status: string; printer: string; bytes: number }> {
+  return request('/api/printer/test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

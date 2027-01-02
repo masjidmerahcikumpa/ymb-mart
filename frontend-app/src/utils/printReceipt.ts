@@ -1,6 +1,8 @@
+import { printReceiptDirect } from '@/services/api'
+
 /**
  * Clone a thermal receipt element into a top-level `#bmart-print-root` directly under `document.body`
- * and print using strict 58mm roll / 46mm safe printable area rules.
+ * and print using strict 58mm roll / 100% printable width rules.
  *
  * Scoped via `body.printing-thermal` + dynamic `@page { size: 58mm auto; margin: 0; }`
  * so A4 reports (e.g. DailyReportView) remain unaffected.
@@ -80,4 +82,30 @@ export function printThermalReceipt(sourceId = 'printable-receipt'): void {
   waitForImages(clone, 600).then(() => {
     window.print()
   })
+}
+
+export async function printSmartReceipt(options: {
+  txId?: string
+  sourceId?: string
+  thermalPrinterName?: string
+  onDirectSuccess?: (printer: string) => void
+  onDirectError?: (msg: string) => void
+}): Promise<'direct' | 'browser'> {
+  const printerName = (options.thermalPrinterName || '').trim()
+  const txId = (options.txId || '').trim()
+
+  if (printerName && txId) {
+    try {
+      const res = await printReceiptDirect(txId, printerName)
+      if (options.onDirectSuccess) options.onDirectSuccess(res.printer || printerName)
+      return 'direct'
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal cetak ESC/POS langsung'
+      console.warn('[Print] Direct ESC/POS failed, falling back to browser print:', msg)
+      if (options.onDirectError) options.onDirectError(msg)
+    }
+  }
+
+  printThermalReceipt(options.sourceId || 'printable-receipt')
+  return 'browser'
 }

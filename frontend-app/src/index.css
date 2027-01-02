@@ -27,7 +27,7 @@
 
 @media print {
   body.printing-thermal {
-    width: 58mm !important;
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #fff !important;
@@ -39,10 +39,10 @@
   }
   body.printing-thermal > #bmart-print-root {
     display: block !important;
-    width: 46mm !important;
-    max-width: 46mm !important;
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
-    padding: 1mm 1.5mm 4mm 1mm !important;
+    padding: 1mm 0.5mm 4mm 0.5mm !important;
     box-sizing: border-box !important;
     background: #fff !important;
     color: #000 !important;

@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchTransactions, voidTransaction, fetchSettings } from '@/services/api'
 import type { Transaction } from '@/types/transaction'
 import { formatRupiah } from '@/utils/currency'
-import { printThermalReceipt } from '@/utils/printReceipt'
+import { formatWIBDateTime } from '@/utils/dateTime'
+import { printSmartReceipt } from '@/utils/printReceipt'
 import Swal, { showSuccessAlert, showErrorAlert, showWarningAlert } from '@/utils/alert'
 import {
   Receipt,
@@ -89,8 +90,13 @@ export const TransactionHistory: React.FC = () => {
     setSelectedTx(tx)
     setIsDetailOpen(true)
     setTimeout(() => {
-      printThermalReceipt('printable-receipt')
-    }, 400)
+      printSmartReceipt({
+        txId: tx.tx_id,
+        sourceId: 'printable-receipt',
+        thermalPrinterName: settings?.thermal_printer_name,
+        onDirectSuccess: (printer) => showSuccessAlert('Struk Dicetak', `Terkirim langsung ke ${printer}`),
+      })
+    }, 250)
   }
 
   // Filtered list
@@ -242,13 +248,7 @@ export const TransactionHistory: React.FC = () => {
                       #{tx.tx_id}
                     </td>
                     <td className="py-3 px-4 text-slate-500">
-                      {new Date(tx.created_at).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatWIBDateTime(tx.created_at)}
                     </td>
                     <td className="py-3 px-4 font-bold text-slate-800">
                       {tx.cashier || '-'}
@@ -385,7 +385,7 @@ export const TransactionHistory: React.FC = () => {
                   <div className="flex justify-between">
                     <span className="text-slate-500">Waktu:</span>
                     <span>
-                      {new Date(selectedTx.created_at).toLocaleString('id-ID', {
+                      {formatWIBDateTime(selectedTx.created_at, {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       })}
@@ -492,7 +492,15 @@ export const TransactionHistory: React.FC = () => {
             {/* Modal Actions */}
             <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
               <button
-                onClick={() => printThermalReceipt('printable-receipt')}
+                onClick={() =>
+                  printSmartReceipt({
+                    txId: selectedTx.tx_id,
+                    sourceId: 'printable-receipt',
+                    thermalPrinterName: settings?.thermal_printer_name,
+                    onDirectSuccess: (printer) =>
+                      showSuccessAlert('Struk Dicetak', `Terkirim langsung ke ${printer}`),
+                  })
+                }
                 className="flex-1 py-2 bg-[#8b1538] hover:bg-[#a31a43] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <Printer className="w-3.5 h-3.5" />

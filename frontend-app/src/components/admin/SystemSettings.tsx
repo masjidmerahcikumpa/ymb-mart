@@ -10,6 +10,8 @@ import {
   checkAppUpdate,
   applyAppUpdate,
   fetchAppUpdateProgress,
+  fetchWindowsPrinters,
+  testThermalPrinter,
 } from '@/services/api'
 import Swal, { showConfirmAlert, showErrorAlert, showSuccessAlert } from '@/utils/alert'
 import {
@@ -35,6 +37,7 @@ import {
   QrCode,
   Trash2,
   ImagePlus,
+  Printer,
 } from 'lucide-react'
 
 function classifySyncError(rawError?: string): {
@@ -94,6 +97,31 @@ export const SystemSettings: React.FC = () => {
     queryKey: ['sync-status'],
     queryFn: fetchSyncStatus,
     refetchInterval: 15000,
+  })
+
+  const {
+    data: printerInfo,
+    isFetching: printerFetching,
+    refetch: refetchPrinters,
+  } = useQuery({
+    queryKey: ['windows-printers'],
+    queryFn: fetchWindowsPrinters,
+    retry: false,
+    staleTime: 30000,
+  })
+
+  const testPrinterMutation = useMutation({
+    mutationFn: () =>
+      testThermalPrinter({
+        printer_name: formData['thermal_printer_name'] || '',
+        receipt_logo_data: formData['receipt_logo_data'],
+      }),
+    onSuccess: (res) => {
+      showToast(`Tes cetak ESC/POS berhasil dikirim ke ${res.printer} (${res.bytes} byte)!`)
+    },
+    onError: (err: Error) => {
+      showToast(`Gagal tes cetak ESC/POS: ${err.message}`, 'error')
+    },
   })
 
   const {
@@ -954,6 +982,77 @@ export const SystemSettings: React.FC = () => {
                   <span>Format Cetak Struk Kasir (Thermal Printer 58mm)</span>
                 </h4>
                 <div className="space-y-4">
+                  {/* Direct ESC/POS Windows Thermal Printer Selector */}
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Printer className="w-3.5 h-3.5 text-[#8b1538]" />
+                          <span>Printer Thermal Windows (Direct ESC/POS 58mm)</span>
+                        </label>
+                        <p className="text-[10px] text-slate-500 mt-0.5">
+                          Mengirim data RAW langsung ke printer (melewati bug driver Chrome) agar bebas karakter aneh & full lebar kertas 58mm.
+                        </p>
+                      </div>
+                      {!printerInfo?.supported && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                          Mode Cloud: cetak via browser
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={formData['thermal_printer_name'] || ''}
+                        onChange={(e) => handleChange('thermal_printer_name', e.target.value)}
+                        className="flex-1 min-w-[220px] p-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#8b1538]"
+                      >
+                        <option value="">Mode Browser Chrome (Standar)</option>
+                        {(printerInfo?.printers || []).map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                            {printerInfo?.default_printer === p ? ' (Default Windows)' : ''}
+                          </option>
+                        ))}
+                        {formData['thermal_printer_name'] &&
+                          !(printerInfo?.printers || []).includes(formData['thermal_printer_name']) && (
+                            <option value={formData['thermal_printer_name']}>
+                              {formData['thermal_printer_name']} (Tersimpan)
+                            </option>
+                          )}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => refetchPrinters()}
+                        disabled={printerFetching}
+                        className="px-3 py-2 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        title="Scan ulang printer Windows yang terhubung"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${printerFetching ? 'animate-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => testPrinterMutation.mutate()}
+                        disabled={
+                          !printerInfo?.supported ||
+                          !formData['thermal_printer_name'] ||
+                          testPrinterMutation.isPending
+                        }
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {testPrinterMutation.isPending ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Printer className="w-3.5 h-3.5" />
+                        )}
+                        <span>Tes Cetak ESC/POS</span>
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Configurable Receipt Logo */}
                   {(() => {
                     const rawReceiptLogo = formData['receipt_logo_data']

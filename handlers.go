@@ -1144,8 +1144,8 @@ func handleOpenShift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid, _ := res.LastInsertId()
-	db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')",
-		sid, "opening", req.OpeningCash, fmt.Sprintf("Opening cash shift %s", req.ShiftName))
+	db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,created_at,sync_status) VALUES (?,?,?,?,?,'pending')",
+		sid, "opening", req.OpeningCash, fmt.Sprintf("Opening cash shift %s", req.ShiftName), now())
 
 	var dispName string
 	db.QueryRow("SELECT display_name FROM users WHERE username=?", req.Cashier).Scan(&dispName)
@@ -1190,6 +1190,11 @@ func handleGetShifts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var s Shift
 		rows.Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashIn, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
+		s.OpenedAt = normalizeSyncTimestamp(s.OpenedAt)
+		if s.ClosedAt != nil && *s.ClosedAt != "" {
+			c := normalizeSyncTimestamp(*s.ClosedAt)
+			s.ClosedAt = &c
+		}
 		shifts = append(shifts, s)
 	}
 	if shifts == nil {
@@ -1212,6 +1217,11 @@ func handleGetActiveShifts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var s Shift
 		rows.Scan(&s.ID, &s.ShiftName, &s.Cashier, &s.CashierName, &s.OpenedAt, &s.ClosedAt, &s.OpeningCash, &s.ClosingCash, &s.ExpectedCash, &s.CashSales, &s.CashIn, &s.CashOut, &s.Discrepancy, &s.TotalSales, &s.TotalTx, &s.Status)
+		s.OpenedAt = normalizeSyncTimestamp(s.OpenedAt)
+		if s.ClosedAt != nil && *s.ClosedAt != "" {
+			c := normalizeSyncTimestamp(*s.ClosedAt)
+			s.ClosedAt = &c
+		}
 		shifts = append(shifts, s)
 	}
 	// Close rows before running follow-up queries to avoid SQLite SetMaxOpenConns(1) deadlock
@@ -1253,6 +1263,11 @@ func handleGetCurrentShift(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		jsonResponse(w, nil, 200)
 		return
+	}
+	s.OpenedAt = normalizeSyncTimestamp(s.OpenedAt)
+	if s.ClosedAt != nil && *s.ClosedAt != "" {
+		c := normalizeSyncTimestamp(*s.ClosedAt)
+		s.ClosedAt = &c
 	}
 	populateOpenShiftStats(&s)
 	jsonResponse(w, s, 200)
@@ -1298,15 +1313,15 @@ func closeShiftAtomic(shiftID int, closingCashPtr *int, notes string) (map[strin
 		return nil, 409, "Shift sudah ditutup oleh proses lain"
 	}
 	if qrisSales > 0 {
-		tx.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')",
-			shiftID, "qris_sales", qrisSales, fmt.Sprintf("Penjualan QRIS/Non-Tunai shift %s", shift.ShiftName))
+		tx.Exec("INSERT INTO cash_log (shift_id,type,amount,description,created_at,sync_status) VALUES (?,?,?,?,?,'pending')",
+			shiftID, "qris_sales", qrisSales, fmt.Sprintf("Penjualan QRIS/Non-Tunai shift %s", shift.ShiftName), now())
 	}
 	desc := fmt.Sprintf("Closing cash shift %s", shift.ShiftName)
 	if notes != "" {
 		desc = fmt.Sprintf("Closing cash shift %s: %s", shift.ShiftName, notes)
 	}
-	tx.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')",
-		shiftID, "closing", closingCash, desc)
+	tx.Exec("INSERT INTO cash_log (shift_id,type,amount,description,created_at,sync_status) VALUES (?,?,?,?,?,'pending')",
+		shiftID, "closing", closingCash, desc, now())
 
 	if err := tx.Commit(); err != nil {
 		logError("closeShiftAtomic commit", err)
@@ -1483,8 +1498,8 @@ func recordShiftCashLog(w http.ResponseWriter, r *http.Request, logType, label, 
 	if strings.TrimSpace(req.Description) == "" {
 		req.Description = defaultDesc
 	}
-	_, err := db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,sync_status) VALUES (?,?,?,?,'pending')",
-		req.ShiftID, logType, req.Amount, req.Description)
+	_, err := db.Exec("INSERT INTO cash_log (shift_id,type,amount,description,created_at,sync_status) VALUES (?,?,?,?,?,'pending')",
+		req.ShiftID, logType, req.Amount, req.Description, now())
 	if err != nil {
 		logError("recordShiftCashLog", err)
 		jsonResponse(w, map[string]string{"error": fmt.Sprintf("Gagal mencatat %s", label)}, 500)
@@ -1525,6 +1540,7 @@ func handleGetCashLog(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var l CashLog
 		rows.Scan(&l.ID, &l.ShiftID, &l.Type, &l.Amount, &l.Description, &l.CreatedAt)
+		l.CreatedAt = normalizeSyncTimestamp(l.CreatedAt)
 		logs = append(logs, l)
 	}
 	if logs == nil {
@@ -2233,6 +2249,7 @@ func handleGetTransactions(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var t Transaction
 		rows.Scan(&t.ID, &t.TxID, &t.ShiftID, &t.Total, &t.Discount, &t.Tax, &t.GrandTotal, &t.Payment, &t.AmountPaid, &t.ChangeAmt, &t.Customer, &t.Cashier, &t.Notes, &t.Status, &t.CreatedAt)
+		t.CreatedAt = normalizeSyncTimestamp(t.CreatedAt)
 		txList = append(txList, t)
 	}
 	// Close rows before querying tx_items to avoid SQLite SetMaxOpenConns(1) deadlock
@@ -2468,6 +2485,7 @@ func handleGetStats(w http.ResponseWriter, r *http.Request) {
 		for rtRows.Next() {
 			var rt recentTx
 			rtRows.Scan(&rt.TxID, &rt.GrandTotal, &rt.Payment, &rt.Cashier, &rt.CreatedAt)
+			rt.CreatedAt = normalizeSyncTimestamp(rt.CreatedAt)
 			recentTxs = append(recentTxs, rt)
 		}
 		rtRows.Close()
@@ -2785,7 +2803,7 @@ func handleGetETransReport(w http.ResponseWriter, r *http.Request) {
 		it.Payment = payment
 		it.Cashier = cashier
 		it.CustomerName = custName
-		it.CreatedAt = createdAt
+		it.CreatedAt = normalizeSyncTimestamp(createdAt)
 		if cashier != "" {
 			cashierSet[cashier] = true
 		}
@@ -2924,6 +2942,7 @@ func handleReceipt(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]string{"error": "Transaksi tidak ditemukan"}, 404)
 		return
 	}
+	t.CreatedAt = normalizeSyncTimestamp(t.CreatedAt)
 
 	rows, err := db.Query("SELECT name,qty,price,discount,subtotal FROM tx_items WHERE tx_id=?", txID)
 	var items []TxItem
@@ -4388,6 +4407,7 @@ func handleMemberTransactions(w http.ResponseWriter, r *http.Request) {
 		var txID, payment, createdAt string
 		var total, discount, tax, grandTotal int
 		rows.Scan(&txID, &total, &discount, &tax, &grandTotal, &payment, &createdAt)
+		createdAt = normalizeSyncTimestamp(createdAt)
 		txs = append(txs, map[string]interface{}{
 			"tx_id": txID, "total": total, "discount": discount,
 			"tax": tax, "grand_total": grandTotal,
@@ -7580,6 +7600,190 @@ func handleMobileRegisterPushToken(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, map[string]interface{}{
 		"success": true,
 		"message": "Push token berhasil didaftarkan",
+	}, 200)
+}
+
+// === Direct ESC/POS Thermal Printer Handlers ===
+func handleListPrinters(w http.ResponseWriter, r *http.Request) {
+	supported := isDirectPrinterSupported()
+	printers, defaultPrinter, err := ListWindowsPrinters()
+	if err != nil {
+		logError("handleListPrinters", err)
+	}
+	selectedPrinter := ""
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='thermal_printer_name'").Scan(&selectedPrinter)
+	jsonResponse(w, map[string]interface{}{
+		"supported":        supported,
+		"printers":         printers,
+		"default_printer":  defaultPrinter,
+		"selected_printer": strings.TrimSpace(selectedPrinter),
+	}, 200)
+}
+
+func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TxID        string `json:"tx_id"`
+		PrinterName string `json:"printer_name"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		jsonResponse(w, map[string]interface{}{"error": "Request tidak valid", "fallback_browser": true}, 400)
+		return
+	}
+	txID := strings.TrimSpace(req.TxID)
+	if txID == "" {
+		jsonResponse(w, map[string]interface{}{"error": "ID Transaksi wajib diisi", "fallback_browser": true}, 400)
+		return
+	}
+
+	printerName := strings.TrimSpace(req.PrinterName)
+	if printerName == "" {
+		_ = db.QueryRow("SELECT value FROM settings WHERE key='thermal_printer_name'").Scan(&printerName)
+		printerName = strings.TrimSpace(printerName)
+	}
+	if !isDirectPrinterSupported() || printerName == "" {
+		jsonResponse(w, map[string]interface{}{
+			"error":            "Printer thermal langsung belum dipilih",
+			"fallback_browser": true,
+		}, 400)
+		return
+	}
+
+	var t Transaction
+	var memberID sql.NullString
+	err := db.QueryRow(`SELECT tx_id, total, discount, tax, grand_total, payment, amount_paid, change_amount,
+		COALESCE(customer_name, ''), member_id, COALESCE(cashier, ''), COALESCE(status, 'completed'), created_at
+		FROM transactions WHERE tx_id=?`, txID).
+		Scan(&t.TxID, &t.Total, &t.Discount, &t.Tax, &t.GrandTotal, &t.Payment, &t.AmountPaid, &t.ChangeAmt,
+			&t.Customer, &memberID, &t.Cashier, &t.Status, &t.CreatedAt)
+	if err != nil {
+		jsonResponse(w, map[string]interface{}{"error": "Transaksi tidak ditemukan", "fallback_browser": false}, 404)
+		return
+	}
+
+	var items []ESCPOSItem
+	infaq := 0
+	itemRows, itErr := db.Query("SELECT name, qty, price, discount, subtotal, COALESCE(notes, '') FROM tx_items WHERE tx_id=?", txID)
+	if itErr == nil {
+		for itemRows.Next() {
+			var name, notes string
+			var qty, price, disc, subtotal int
+			if itemRows.Scan(&name, &qty, &price, &disc, &subtotal, &notes) == nil {
+				if name == "Infaq Kas Masjid" || notes == "Infaq Kas Masjid" {
+					infaq += subtotal
+					continue
+				}
+				items = append(items, ESCPOSItem{
+					Name:     name,
+					Qty:      qty,
+					Price:    price,
+					Discount: disc,
+					Subtotal: subtotal,
+				})
+			}
+		}
+		itemRows.Close()
+	}
+
+	memberName := ""
+	memberTier := ""
+	if memberID.Valid && strings.TrimSpace(memberID.String) != "" {
+		_ = db.QueryRow("SELECT name, COALESCE(tier, '') FROM members WHERE member_id=? OR CAST(id AS TEXT)=?",
+			memberID.String, memberID.String).Scan(&memberName, &memberTier)
+	}
+
+	storeName := "BMart"
+	storeAddr := ""
+	storePhone := ""
+	receiptLogo := ""
+	receiptFooter := "Terima kasih atas kunjungan Anda!\nBarakallahu fiikum."
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&receiptLogo)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_footer'").Scan(&receiptFooter)
+
+	rawBytes := BuildReceiptESCPOS(ESCPOSReceiptData{
+		StoreName:     storeName,
+		StoreSubtitle: "Masjid Jami' Baiturrahman",
+		StoreAddress:  storeAddr,
+		StorePhone:    storePhone,
+		LogoData:      receiptLogo,
+		TxID:          t.TxID,
+		CreatedAt:     normalizeSyncTimestamp(t.CreatedAt),
+		Cashier:       t.Cashier,
+		CustomerName:  t.Customer,
+		MemberName:    memberName,
+		MemberTier:    memberTier,
+		Status:        t.Status,
+		Items:         items,
+		Subtotal:      t.Total,
+		Discount:      t.Discount,
+		Infaq:         infaq,
+		Tax:           t.Tax,
+		GrandTotal:    t.GrandTotal,
+		PaymentMethod: t.Payment,
+		AmountPaid:    t.AmountPaid,
+		ChangeAmount:  t.ChangeAmt,
+		Footer:        receiptFooter,
+	})
+
+	if err := WriteRawToWindowsPrinter(printerName, "BMart-"+txID, rawBytes); err != nil {
+		logError("handleDirectPrintReceipt", err)
+		jsonResponse(w, map[string]interface{}{
+			"error":            err.Error(),
+			"fallback_browser": true,
+		}, 500)
+		return
+	}
+
+	jsonResponse(w, map[string]interface{}{
+		"status":  "ok",
+		"printer": printerName,
+		"bytes":   len(rawBytes),
+	}, 200)
+}
+
+func handleDirectPrintTest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PrinterName     string `json:"printer_name"`
+		ReceiptLogoData string `json:"receipt_logo_data"`
+	}
+	decodeJSON(w, r, &req)
+
+	printerName := strings.TrimSpace(req.PrinterName)
+	if printerName == "" {
+		_ = db.QueryRow("SELECT value FROM settings WHERE key='thermal_printer_name'").Scan(&printerName)
+		printerName = strings.TrimSpace(printerName)
+	}
+	if !isDirectPrinterSupported() || printerName == "" {
+		jsonResponse(w, map[string]interface{}{
+			"error": "Printer thermal langsung belum dipilih atau server bukan Windows desktop",
+		}, 400)
+		return
+	}
+
+	storeName := "BMart"
+	storeAddr := ""
+	storePhone := ""
+	logoData := req.ReceiptLogoData
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
+	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
+	if logoData == "" {
+		_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&logoData)
+	}
+
+	rawBytes := BuildTestReceiptESCPOS(storeName, storeAddr, storePhone, logoData, printerName)
+	if err := WriteRawToWindowsPrinter(printerName, "BMart-Test-ESCPOS", rawBytes); err != nil {
+		logError("handleDirectPrintTest", err)
+		jsonResponse(w, map[string]interface{}{"error": err.Error()}, 500)
+		return
+	}
+
+	jsonResponse(w, map[string]interface{}{
+		"status":  "ok",
+		"printer": printerName,
+		"bytes":   len(rawBytes),
 	}, 200)
 }
 

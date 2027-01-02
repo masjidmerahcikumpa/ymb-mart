@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchCashLogs, logCash, fetchActiveShifts } from '@/services/api'
 import { formatRupiah } from '@/utils/currency'
+import { formatWIBDateTime } from '@/utils/dateTime'
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from '@/utils/alert'
 import {
   Wallet,
@@ -339,13 +340,7 @@ export const CashFlowManagement: React.FC = () => {
                   return (
                   <tr key={log.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3 px-4 font-mono text-slate-500">
-                      {new Date(log.created_at).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatWIBDateTime(log.created_at)}
                     </td>
                     <td className="py-3 px-4 font-bold text-slate-700 font-mono">
                       Shift #{log.shift_id}
