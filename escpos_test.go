@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func extractPrintableESCPOSLines(raw []byte) []string {
@@ -215,5 +217,159 @@ func TestHandlersNormalizeWIBTimestamps(t *testing.T) {
 	}
 	if got := receipt["logo_url"]; got != "/logo-bmart-thermal.png" {
 		t.Fatalf("expected logo_url '/logo-bmart-thermal.png', got %v", got)
+	}
+}
+
+func TestBuildReceiptESCPOSSegments_PacingAndLongReceipt(t *testing.T) {
+	// 1. Single-item receipt with default logo -> 2 segments
+	segs := BuildReceiptESCPOSSegments(ESCPOSReceiptData{
+		StoreName:     "B.mart",
+		StoreSubtitle: "Masjid Jami' Baiturrahman",
+		StoreAddress:  "JALAN TOLE ISKANDAR KM. 03 MEKARJAYA SUKMAJAYA DEPOK",
+		StorePhone:    "087862573069",
+		LogoData:      "/logo-bmart-thermal.png",
+		TxID:          "TXea1c66cb72bf0b58",
+		CreatedAt:     "2027-01-02T14:25:00Z",
+		Cashier:       "dimas",
+		Items: []ESCPOSItem{
+			{Name: "Haku Pac 100ml Monaka Matcha", Qty: 1, Price: 5000, Subtotal: 5000},
+		},
+		Subtotal:      5000,
+		GrandTotal:    5000,
+		PaymentMethod: "CASH",
+		AmountPaid:    20000,
+		ChangeAmount:  15000,
+		Footer:        "",
+	})
+	if len(segs) != 2 {
+		t.Fatalf("expected 2 segments for single-item receipt with logo, got %d", len(segs))
+	}
+	gsV0 := []byte{0x1D, 0x76, 0x30, 0x00}
+	cut := []byte{0x1D, 0x56, 0x42, 0x03}
+	if !bytes.HasPrefix(segs[0].Data, []byte{0x1B, 0x40}) {
+		t.Fatalf("expected seg[0] to start with ESC @")
+	}
+	if !bytes.Contains(segs[0].Data, gsV0) {
+		t.Fatalf("expected seg[0] to contain GS v 0 raster header")
+	}
+	if len(segs[0].Data) > 2900 {
+		t.Fatalf("expected seg[0] <= 2900 bytes, got %d", len(segs[0].Data))
+	}
+	if segs[0].DrainDelay < 500*time.Millisecond {
+		t.Fatalf("expected seg[0] DrainDelay >= 500ms, got %v", segs[0].DrainDelay)
+	}
+	if len(segs[1].Data) > escposMaxTextSegSize {
+		t.Fatalf("expected seg[1] <= %d bytes, got %d", escposMaxTextSegSize, len(segs[1].Data))
+	}
+	if segs[1].DrainDelay != 0 {
+		t.Fatalf("expected final seg DrainDelay == 0, got %v", segs[1].DrainDelay)
+	}
+	if !bytes.HasSuffix(segs[1].Data, cut) {
+		t.Fatalf("expected seg[1] to end with GS V B 3 cut suffix")
+	}
+
+	seg1Lines := extractPrintableESCPOSLines(segs[1].Data)
+	seg1Text := strings.Join(seg1Lines, "\n")
+	for _, want := range []string{
+		"Telp: 087862573069",
+		"No. Trx",
+		"#TXea1c66cb72bf0b58",
+		"1 x Rp 5.000",
+		"TOTAL",
+		"Terima kasih atas kunjungan Anda",
+		"Barakallahu fiikum.",
+	} {
+		if !strings.Contains(seg1Text, want) {
+			t.Fatalf("expected seg[1] text to contain %q, got:\n%s", want, seg1Text)
+		}
+	}
+	if strings.Contains(seg1Text, "Anda!") {
+		t.Fatalf("unexpected orphan 'Anda!' in default footer:\n%s", seg1Text)
+	}
+
+	// 2. 30-item receipt with default logo -> >2 segments, text segs <= 768 bytes
+	var manyItems []ESCPOSItem
+	subtotal := 0
+	for i := 1; i <= 30; i++ {
+		price := 1000 + i*100
+		manyItems = append(manyItems, ESCPOSItem{
+			Name:     fmt.Sprintf("Produk Uji Nomor %02d", i),
+			Qty:      1,
+			Price:    price,
+			Subtotal: price,
+		})
+		subtotal += price
+	}
+	longSegs := BuildReceiptESCPOSSegments(ESCPOSReceiptData{
+		StoreName:     "B.mart",
+		StoreSubtitle: "Masjid Jami' Baiturrahman",
+		StoreAddress:  "JALAN TOLE ISKANDAR KM. 03 MEKARJAYA SUKMAJAYA DEPOK",
+		StorePhone:    "087862573069",
+		LogoData:      "/logo-bmart-thermal.png",
+		TxID:          "TX-LONG-30",
+		CreatedAt:     "2027-01-02 14:25:00",
+		Cashier:       "dimas",
+		Items:         manyItems,
+		Subtotal:      subtotal,
+		GrandTotal:    subtotal,
+		PaymentMethod: "CASH",
+		AmountPaid:    subtotal,
+		ChangeAmount:  0,
+	})
+	if len(longSegs) <= 2 {
+		t.Fatalf("expected >2 segments for 30-item receipt, got %d", len(longSegs))
+	}
+	var concat bytes.Buffer
+	for i, s := range longSegs {
+		if i > 0 && len(s.Data) > escposMaxTextSegSize {
+			t.Fatalf("text seg[%d] exceeds %d bytes: %d", i, escposMaxTextSegSize, len(s.Data))
+		}
+		if i < len(longSegs)-1 && s.DrainDelay <= 0 {
+			t.Fatalf("intermediate seg[%d] must have DrainDelay > 0", i)
+		}
+		if i == len(longSegs)-1 && s.DrainDelay != 0 {
+			t.Fatalf("final seg[%d] must have DrainDelay == 0, got %v", i, s.DrainDelay)
+		}
+		concat.Write(s.Data)
+	}
+	longLines := extractPrintableESCPOSLines(concat.Bytes())
+	for i, ln := range longLines {
+		if len(ln) > escposCols {
+			t.Fatalf("long receipt line %d exceeds %d cols (%d): %q", i, escposCols, len(ln), ln)
+		}
+	}
+	longText := strings.Join(longLines, "\n")
+	for i := 1; i <= 30; i++ {
+		want := fmt.Sprintf("Produk Uji Nomor %02d", i)
+		if !strings.Contains(longText, want) {
+			t.Fatalf("long receipt missing item %q", want)
+		}
+	}
+
+	// 3. Receipt with LogoData: "none" -> seg[0] starts with ESC @ and has no GS v 0
+	noLogoSegs := BuildReceiptESCPOSSegments(ESCPOSReceiptData{
+		StoreName:     "B.mart",
+		StorePhone:    "087862573069",
+		LogoData:      "none",
+		TxID:          "TX-NOLOGO",
+		CreatedAt:     "2027-01-02 14:25:00",
+		Cashier:       "dimas",
+		Items:         []ESCPOSItem{{Name: "Vit 600ml", Qty: 1, Price: 1885, Subtotal: 1885}},
+		Subtotal:      1885,
+		GrandTotal:    1885,
+		PaymentMethod: "CASH",
+		AmountPaid:    5000,
+		ChangeAmount:  3115,
+	})
+	if len(noLogoSegs) == 0 {
+		t.Fatalf("expected at least 1 segment for no-logo receipt")
+	}
+	if !bytes.HasPrefix(noLogoSegs[0].Data, []byte{0x1B, 0x40}) {
+		t.Fatalf("expected no-logo seg[0] to start with ESC @")
+	}
+	for i, s := range noLogoSegs {
+		if bytes.Contains(s.Data, gsV0) {
+			t.Fatalf("unexpected GS v 0 raster header in no-logo seg[%d]", i)
+		}
 	}
 }

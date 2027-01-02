@@ -2962,7 +2962,7 @@ func handleReceipt(w http.ResponseWriter, r *http.Request) {
 	storeAddr := ""
 	storePhone := ""
 	receiptLogo := ""
-	receiptFooter := "Terima kasih atas kunjungan Anda!\nBarakallahu fiikum."
+	receiptFooter := "Terima kasih atas kunjungan Anda\nBarakallahu fiikum."
 	db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
 	db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
 	db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
@@ -7695,14 +7695,14 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 	storeAddr := ""
 	storePhone := ""
 	receiptLogo := ""
-	receiptFooter := "Terima kasih atas kunjungan Anda!\nBarakallahu fiikum."
+	receiptFooter := "Terima kasih atas kunjungan Anda\nBarakallahu fiikum."
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_name'").Scan(&storeName)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_address'").Scan(&storeAddr)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='store_phone'").Scan(&storePhone)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&receiptLogo)
 	_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_footer'").Scan(&receiptFooter)
 
-	rawBytes := BuildReceiptESCPOS(ESCPOSReceiptData{
+	segments := BuildReceiptESCPOSSegments(ESCPOSReceiptData{
 		StoreName:     storeName,
 		StoreSubtitle: "Masjid Jami' Baiturrahman",
 		StoreAddress:  storeAddr,
@@ -7727,7 +7727,7 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 		Footer:        receiptFooter,
 	})
 
-	if err := WriteRawToWindowsPrinter(printerName, "BMart-"+txID, rawBytes); err != nil {
+	if err := WriteRawSegmentsToWindowsPrinter(printerName, "BMart-"+txID, segments); err != nil {
 		logError("handleDirectPrintReceipt", err)
 		jsonResponse(w, map[string]interface{}{
 			"error":            err.Error(),
@@ -7736,10 +7736,15 @@ func handleDirectPrintReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	totalBytes := 0
+	for _, seg := range segments {
+		totalBytes += len(seg.Data)
+	}
 	jsonResponse(w, map[string]interface{}{
-		"status":  "ok",
-		"printer": printerName,
-		"bytes":   len(rawBytes),
+		"status":   "ok",
+		"printer":  printerName,
+		"bytes":    totalBytes,
+		"segments": len(segments),
 	}, 200)
 }
 
@@ -7773,17 +7778,22 @@ func handleDirectPrintTest(w http.ResponseWriter, r *http.Request) {
 		_ = db.QueryRow("SELECT value FROM settings WHERE key='receipt_logo_data'").Scan(&logoData)
 	}
 
-	rawBytes := BuildTestReceiptESCPOS(storeName, storeAddr, storePhone, logoData, printerName)
-	if err := WriteRawToWindowsPrinter(printerName, "BMart-Test-ESCPOS", rawBytes); err != nil {
+	segments := BuildTestReceiptESCPOSSegments(storeName, storeAddr, storePhone, logoData, printerName)
+	if err := WriteRawSegmentsToWindowsPrinter(printerName, "BMart-Test-ESCPOS", segments); err != nil {
 		logError("handleDirectPrintTest", err)
 		jsonResponse(w, map[string]interface{}{"error": err.Error()}, 500)
 		return
 	}
 
+	totalBytes := 0
+	for _, seg := range segments {
+		totalBytes += len(seg.Data)
+	}
 	jsonResponse(w, map[string]interface{}{
-		"status":  "ok",
-		"printer": printerName,
-		"bytes":   len(rawBytes),
+		"status":   "ok",
+		"printer":  printerName,
+		"bytes":    totalBytes,
+		"segments": len(segments),
 	}, 200)
 }
 

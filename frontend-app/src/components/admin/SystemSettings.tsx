@@ -1131,7 +1131,7 @@ export const SystemSettings: React.FC = () => {
                     <label className="block text-xs font-bold text-slate-700 mb-1">Pesan Footer Struk</label>
                     <textarea
                       rows={2}
-                      value={formData['receipt_footer'] || 'Terima kasih atas kunjungan Anda.\nBarakallahu fiikum.'}
+                      value={formData['receipt_footer'] || 'Terima kasih atas kunjungan Anda\nBarakallahu fiikum.'}
                       onChange={(e) => handleChange('receipt_footer', e.target.value)}
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#8b1538]"
                     />
